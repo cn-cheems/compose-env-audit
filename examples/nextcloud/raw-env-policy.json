@@ -1,0 +1,15 @@
+{
+  "targets": {
+    "production": {
+      "host": {"DB_PASSWORD": "nonempty"},
+      "files": {
+        "./postgres.raw.env": {
+          "POSTGRES_DB": "nonempty",
+          "POSTGRES_PASSWORD": "empty",
+          "POSTGRES_USER": "nonempty"
+        }
+      }
+    }
+  },
+  "required": {"db": ["POSTGRES_DB", "POSTGRES_PASSWORD", "POSTGRES_USER"]}
+}

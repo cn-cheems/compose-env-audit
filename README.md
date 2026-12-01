@@ -89,6 +89,31 @@ other service fields are outside audit coverage. Interpolation in audited
 assignments supports `$VAR`, braced references, `$$`, and the default, required
 and alternate operators with or without a colon. [Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/)
 
+### Generate an inventory for a raw env file
+
+For a service `env_file` declared with `format: raw`, run:
+
+```console
+moon run cmd/main -- inventory-raw examples/nextcloud/postgres.raw.env
+moon run cmd/main -- examples/nextcloud/raw-env-compose.json examples/nextcloud/raw-env-compose.json examples/nextcloud/raw-env-policy.json
+```
+
+The first command emits a sorted JSON object containing variable names and
+availability states. Paste it at the corresponding path in a target's
+`files` map. In the second command, a nonempty host assignment overrides the
+empty file password and the audit passes.
+
+The converter accepts UTF-8 explicit `NAME=VALUE` assignments with portable
+names, optional initial BOM, blank lines, full-line comments, and LF or CRLF.
+Spaces and tabs before a declaration are ignored. Everything after the first
+`=` is literal, so quotes, spaces and dollar signs count as content. Bare
+names, duplicate assignments, shell syntax before the delimiter, and embedded
+carriage returns or NUL are rejected with line numbers. Use this adapter only
+for the raw format. The default Compose dotenv format has different quoting
+and interpolation rules. The limits are 1,048,576 code units per file and
+16,384 per line. MoonBit callers can use `inventory_from_raw_env`.
+[Compose raw format](https://github.com/compose-spec/compose-spec/blob/main/spec.md#format) · [Docker CLI raw parser behavior](https://github.com/docker/cli/blob/master/pkg/kvfile/kvfile.go)
+
 ## Compare deployment inventories
 
 Use the candidate policy as the third argument and pass the historical policy
@@ -158,3 +183,6 @@ The project design and roadmap are in [DESIGN.md](DESIGN.md).
   states. [Docker sample](https://github.com/docker/awesome-compose/blob/master/nextcloud-postgres/compose.yaml) · [CC0 license](https://github.com/docker/awesome-compose/blob/master/LICENSE)
 - The CLI depends on MoonBit Async, distributed under Apache-2.0.
   [Dependency source](https://github.com/moonbitlang/async)
+- The raw inventory adapter uses Docker's format documentation as a behavioral
+  reference. Its MoonBit implementation and raw-env examples were written for
+  this project. [Docker CLI license](https://github.com/docker/cli/blob/master/LICENSE)

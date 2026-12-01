@@ -26,6 +26,16 @@ let usage : String = "Usage: compose-env-audit BEFORE.json AFTER.json POLICY.jso
 let explain_usage : String = "       compose-env-audit explain COMPOSE.json POLICY.json TARGET SERVICE KEY"
 
 ///|
+let raw_env_usage : String = "       compose-env-audit inventory-raw FILE.env"
+
+///|
+async fn run_raw_inventory(path : String) -> Int32 {
+  let inventory = @audit.inventory_from_raw_env(read_input(path))
+  @stdio.stdout.write(inventory.stringify() + "\n")
+  0
+}
+
+///|
 async fn run_explain(
   compose : String,
   policy : String,
@@ -110,10 +120,12 @@ async fn main {
       ["--help"] => {
         println(usage)
         println(explain_usage)
+        println(raw_env_usage)
         0
       }
       ["explain", compose, policy, target, service, key] =>
         run_explain(compose, policy, target, service, key)
+      ["inventory-raw", path] => run_raw_inventory(path)
       [before, after, policy, .. options] =>
         run_audit(before, after, policy, options)
       _ => raise @audit.InputError("arguments", usage)

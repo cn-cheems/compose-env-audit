@@ -1,0 +1,8 @@
+{
+  "services": {
+    "db": {
+      "env_file": [{"path": "./postgres.raw.env", "format": "raw"}],
+      "environment": {"POSTGRES_PASSWORD": "${DB_PASSWORD:?provide DB_PASSWORD}"}
+    }
+  }
+}

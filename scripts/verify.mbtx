@@ -50,6 +50,26 @@ async fn main {
   for target in ["wasm", "native"] {
     check_demo(target, "policy.json", 1, "required-reference")
     check_demo(target, "fixed-policy.json", 0, "\"passed\":true")
+    let inventory = @shell.Cmd("moon", [
+      "run", "--target", target, "--deny-warn", "cmd/main", "--", "inventory-raw",
+      "examples/nextcloud/postgres.raw.env",
+    ]).output()
+    guard inventory.exit_code() == 0 &&
+      inventory
+      .stdout()
+      .contains(
+        "{\"POSTGRES_DB\":\"nonempty\",\"POSTGRES_PASSWORD\":\"empty\",\"POSTGRES_USER\":\"nonempty\"}",
+      ) else {
+      fail("raw env inventory output differs on " + target)
+    }
+    let audit_raw = @shell.Cmd("moon", [
+      "run", "--target", target, "--deny-warn", "cmd/main", "--", "examples/nextcloud/raw-env-compose.json",
+      "examples/nextcloud/raw-env-compose.json", "examples/nextcloud/raw-env-policy.json",
+    ]).output()
+    guard audit_raw.exit_code() == 0 &&
+      audit_raw.stdout().contains("\"passed\":true") else {
+      fail("raw env inventory was not usable by the audit on " + target)
+    }
     let explanation = @shell.Cmd("moon", [
       "run", "--target", target, "--deny-warn", "cmd/main", "--", "explain", "examples/nextcloud/after.json",
       "examples/nextcloud/policy.json", "production", "db", "POSTGRES_PASSWORD",

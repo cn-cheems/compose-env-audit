@@ -12,6 +12,8 @@ pub fn audit_transition(String, String, before_policy~ : String, after_policy~ :
 
 pub fn explain_binding(String, String, target~ : String, service~ : String, key~ : String) -> BindingTrace raise InputError
 
+pub fn inventory_from_raw_env(String) -> @json.Json raise InputError
+
 // Errors
 pub(all) suberror InputError {
   InputError(String, String)
