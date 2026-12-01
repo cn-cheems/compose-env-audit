@@ -22,6 +22,15 @@ The first audit exits with code 1 and reports missing references and empty
 container bindings on production. The audit with the corrected policy exits with code 0. Invalid input
 exits with code 2 and an error on stderr. Both valid runs print versioned JSON.
 
+For repositories adopting the audit with existing findings, add
+`--regressions-only` to block only changes that introduce findings. The JSON
+report remains identical, and its `passed` field still describes the full
+candidate. In this mode CI should use the exit status as the gate.
+
+```console
+moon run cmd/main -- examples/nextcloud/after.json examples/nextcloud/after.json examples/nextcloud/policy.json --regressions-only
+```
+
 ## Supply your own deployment inventories
 
 Use strict UTF-8 JSON with a Compose `services` object. The audited fields are

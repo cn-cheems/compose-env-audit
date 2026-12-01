@@ -20,11 +20,15 @@ async fn read_input(path : String) -> String {
 }
 
 ///|
+let usage : String = "Usage: compose-env-audit BEFORE.json AFTER.json POLICY.json [--before-policy OLD_POLICY.json] [--regressions-only]"
+
+///|
 async fn run_audit(
   before : String,
   after : String,
   policy : String,
   before_policy? : String,
+  regressions_only~ : Bool = false,
 ) -> Int32 {
   let before = read_input(before)
   let after = read_input(after)
@@ -40,7 +44,12 @@ async fn run_audit(
       )
   }
   @stdio.stdout.write(report.to_json().stringify() + "\n")
-  if report.passed() {
+  let passes = if regressions_only {
+    report.introduced().is_empty()
+  } else {
+    report.passed()
+  }
+  if passes {
     0
   } else {
     1
@@ -52,18 +61,32 @@ async fn main {
   let code = try {
     match @env.args()[1:] {
       ["--help"] => {
-        println(
-          "Usage: compose-env-audit BEFORE.json AFTER.json POLICY.json [--before-policy OLD_POLICY.json]",
-        )
+        println(usage)
         0
       }
       [before, after, policy] => run_audit(before, after, policy)
+      [before, after, policy, "--regressions-only"] =>
+        run_audit(before, after, policy, regressions_only=true)
       [before, after, policy, "--before-policy", before_policy] =>
         run_audit(before, after, policy, before_policy~)
-      _ =>
-        raise @audit.InputError(
-          "arguments", "expected BEFORE.json AFTER.json POLICY.json [--before-policy OLD_POLICY.json]",
-        )
+      [
+        before,
+        after,
+        policy,
+        "--before-policy",
+        before_policy,
+        "--regressions-only",
+      ]
+      | [
+        before,
+        after,
+        policy,
+        "--regressions-only",
+        "--before-policy",
+        before_policy,
+      ] =>
+        run_audit(before, after, policy, before_policy~, regressions_only=true)
+      _ => raise @audit.InputError("arguments", usage)
     }
   } catch {
     @audit.InputError(location, reason) => {

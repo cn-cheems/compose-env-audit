@@ -59,6 +59,26 @@ async fn main {
       transition.stdout().contains("\"introduced\":[{\"target\":\"production\"") else {
       fail("deployment inventory regression was not reported on " + target)
     }
+    let existing = @shell.Cmd("moon", [
+      "run", "--target", target, "--deny-warn", "cmd/main", "--", "examples/nextcloud/after.json",
+      "examples/nextcloud/after.json", "examples/nextcloud/policy.json", "--regressions-only",
+    ]).output()
+    guard existing.exit_code() == 0 &&
+      existing.stdout().contains("\"passed\":false") &&
+      existing.stdout().contains("\"introduced\":[]") else {
+      fail(
+        "existing findings should stay visible without blocking on " + target,
+      )
+    }
+    let regression = @shell.Cmd("moon", [
+      "run", "--target", target, "--deny-warn", "cmd/main", "--", "examples/nextcloud/after.json",
+      "examples/nextcloud/after.json", "examples/nextcloud/policy.json", "--regressions-only",
+      "--before-policy", "examples/nextcloud/fixed-policy.json",
+    ]).output()
+    guard regression.exit_code() == 1 &&
+      regression.stdout() == transition.stdout() else {
+      fail("a regression must block with the same report on " + target)
+    }
     let invalid = @shell.Cmd("moon", [
       "run", "--target", target, "--deny-warn", "cmd/main", "--", "examples/nextcloud/before.json",
       "examples/nextcloud/after.json", "examples/nextcloud/before.json",
