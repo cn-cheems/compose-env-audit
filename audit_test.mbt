@@ -113,3 +113,27 @@ test "assignment size and interpolation depth fail closed" {
     }
   }
 }
+
+///|
+test "targets can select disjoint sets of services" {
+  let compose =
+    #|{"services":{"api":{"environment":{"URL":"$PUBLIC_URL"}},"debug":{"env_file":"debug.env"}}}
+  let policy =
+    #|{"targets":{"prod":{"host":{"PUBLIC_URL":"nonempty"},"files":{},"services":["api"]},"dev":{"host":{},"files":{"debug.env":{"TOKEN":"nonempty"}},"services":["debug"]}},"required":{"api":["URL"],"debug":["TOKEN"]}}
+  assert_true(@audit.audit(compose, compose, policy).passed())
+  let removed =
+    #|{"services":{"debug":{"env_file":"debug.env"}}}
+  let findings = @audit.audit(compose, removed, policy).introduced()
+  assert_eq(findings.length(), 1)
+  assert_eq(findings[0].target, "prod")
+  assert_eq(findings[0].code, "missing-service")
+  let duplicate = policy.replace_all(
+    old="\"services\":[\"api\"]",
+    new="\"services\":[\"api\",\"api\"]",
+  )
+  try @audit.audit(compose, compose, duplicate) catch {
+    @audit.InputError(_, _) => ()
+  } noraise {
+    _ => fail("duplicate service selection was accepted")
+  }
+}

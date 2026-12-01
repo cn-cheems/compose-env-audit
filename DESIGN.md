@@ -32,8 +32,8 @@ a key is empty or nonempty. An absent key means missing. File inventories
 represent effective keys after upstream env-file parsing. The auditor handles
 no secret values from those inventories.
 
-The v0.1 input is Compose-shaped JSON, with one effective service set shared
-by the targets in the policy. Raw YAML, include, extends, profiles, and structured
+The v0.1 input is Compose-shaped JSON. The policy can select an effective service
+set for each target. Raw YAML, include, extends, profiles, and structured
 env-file entries are outside this profile. Image defaults, command strings,
 build arguments and unrelated Compose fields are outside the audit. Required
 container keys are stated in the policy. The report covers only these inputs.
@@ -46,5 +46,5 @@ The Nextcloud and PostgreSQL example adapts a public Docker Compose sample to a
 two-target deployment. The demo replays a failing PR and a corrected deployment
 without containers, credentials or network access.
 
-After the core gate, add provenance for multi-file Compose projections, then
-add explicitly selected per-target service sets and deployment inventory adapters.
+After the core gate, add provenance for multi-file Compose projections and
+deployment inventory adapters.

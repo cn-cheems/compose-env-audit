@@ -54,7 +54,9 @@ conversion starting point. Keep the input JSON under review and verify that
 its service environment declarations retain pass-through entries, variable
 references and env-file paths. [Docker Compose config](https://docs.docker.com/reference/cli/docker/compose/config/)
 
-The loader supports one effective service set shared by all policy targets.
+By default each target audits every service. Set `"services": ["api", "db"]`
+inside a target to audit only those deployed services. A selected service absent
+from the candidate triggers a `missing-service` finding.
 Raw YAML, `include`, `extends`, `profiles` and structured env-file entries are
 outside this version's profile. Image defaults, build arguments, commands and
 other service fields are outside audit coverage. Interpolation in audited

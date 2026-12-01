@@ -79,6 +79,7 @@ priv struct Service {
 priv struct Target {
   host : Map[String, State]
   files : Map[String, Map[String, State]]
+  services : Array[String]?
 }
 
 ///|
@@ -272,17 +273,42 @@ fn parse_policy(
     check_label(name, "policy/targets")
     let path = "policy/targets/" + name
     let row = object(input[name], path)
-    guard row.length() == 2 && row.contains("host") && row.contains("files") else {
-      raise InputError(path, "expected exactly host and files inventories")
+    guard row.contains("host") &&
+      row.contains("files") &&
+      (row.length() == 2 || (row.length() == 3 && row.contains("services"))) else {
+      raise InputError(path, "expected host, files and optional services")
     }
     let file_rows = object(row["files"], path + "/files")
     let files = Map([])
     for file in keys(file_rows) {
       files[file] = parse_inventory(file_rows[file], path + "/files")
     }
+    let services = match row.get("services") {
+      None => None
+      Some(Array(values)) => {
+        let selected : Map[String, Bool] = Map([])
+        for value in values {
+          guard value is String(service) && !selected.contains(service) else {
+            raise InputError(
+              path + "/services",
+              "expected unique service names",
+            )
+          }
+          check_label(service, path + "/services")
+          selected[service] = true
+        }
+        Some(keys(selected))
+      }
+      _ =>
+        raise InputError(
+          path + "/services",
+          "expected an array of service names",
+        )
+    }
     targets[name] = {
       host: parse_inventory(row["host"], path + "/host"),
       files,
+      services,
     }
   }
   let required = Map([])
@@ -319,11 +345,25 @@ fn check_snapshot(
   let findings = []
   for target in keys(targets) {
     let inventory = targets[target]
-    for service in keys(services) {
-      let spec = services[service]
+    let selected = match inventory.services {
+      Some(names) => names
+      None => keys(services)
+    }
+    for service in selected {
+      let root = "/services/" + service
+      guard services.get(service) is Some(spec) else {
+        findings.push({
+          target,
+          service,
+          key: "",
+          source_key: "",
+          pointer: root,
+          code: "missing-service",
+        })
+        continue
+      }
       let state : Map[String, State] = Map([])
       let origins : Map[String, String] = Map([])
-      let root = "/services/" + service
       for (file, location) in spec.files {
         guard inventory.files.get(file) is Some(file_inventory) else {
           raise InputError(
@@ -381,7 +421,7 @@ fn check_snapshot(
       }
     }
     for service in keys(required) {
-      if !services.contains(service) {
+      if inventory.services is None && !services.contains(service) {
         for key in required[service] {
           findings.push({
             target,
