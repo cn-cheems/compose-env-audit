@@ -50,6 +50,16 @@ async fn main {
   for target in ["wasm", "native"] {
     check_demo(target, "policy.json", 1, "required-reference")
     check_demo(target, "fixed-policy.json", 0, "\"passed\":true")
+    let explanation = @shell.Cmd("moon", [
+      "run", "--target", target, "--deny-warn", "cmd/main", "--", "explain", "examples/nextcloud/after.json",
+      "examples/nextcloud/policy.json", "production", "db", "POSTGRES_PASSWORD",
+    ]).output()
+    guard explanation.exit_code() == 0 &&
+      explanation.stdout().contains("\"state\":\"empty\",\"required\":true") &&
+      explanation.stdout().contains("\"source_key\":\"DB_PASSWORD\"") &&
+      !explanation.stdout().contains("supply DB_PASSWORD") else {
+      fail("binding trace did not explain the production password on " + target)
+    }
     check_demo(
       target, "target-policy.json", 1, "{\"target\":\"production\",\"service\":\"db\",\"key\":\"POSTGRES_DB\"",
     )

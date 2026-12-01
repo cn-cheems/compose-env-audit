@@ -23,6 +23,28 @@ async fn read_input(path : String) -> String {
 let usage : String = "Usage: compose-env-audit BEFORE.json AFTER.json POLICY.json [--before-policy OLD_POLICY.json] [--regressions-only]"
 
 ///|
+let explain_usage : String = "       compose-env-audit explain COMPOSE.json POLICY.json TARGET SERVICE KEY"
+
+///|
+async fn run_explain(
+  compose : String,
+  policy : String,
+  target : String,
+  service : String,
+  key : String,
+) -> Int32 {
+  let trace = @audit.explain_binding(
+    read_input(compose),
+    read_input(policy),
+    target~,
+    service~,
+    key~,
+  )
+  @stdio.stdout.write(trace.to_json().stringify() + "\n")
+  0
+}
+
+///|
 async fn run_audit(
   before : String,
   after : String,
@@ -62,8 +84,11 @@ async fn main {
     match @env.args()[1:] {
       ["--help"] => {
         println(usage)
+        println(explain_usage)
         0
       }
+      ["explain", compose, policy, target, service, key] =>
+        run_explain(compose, policy, target, service, key)
       [before, after, policy] => run_audit(before, after, policy)
       [before, after, policy, "--regressions-only"] =>
         run_audit(before, after, policy, regressions_only=true)

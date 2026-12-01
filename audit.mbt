@@ -463,74 +463,20 @@ fn check_snapshot(
         })
         continue
       }
-      let state : Map[String, State] = Map([])
-      let origins : Map[String, String] = Map([])
-      for file in spec.files {
-        guard inventory.files.get(file.name) is Some(entry) else {
-          raise InputError(
-            file.pointer,
-            "missing env-file inventory for target " + target,
-          )
-        }
-        guard entry is Some(file_inventory) else {
-          if file.required {
-            findings.push({
-              target,
-              service,
-              key: "",
-              source_key: file.name,
-              pointer: file.pointer,
-              code: "missing-required-env-file",
-            })
-          }
-          continue
-        }
-        for key, value in file_inventory {
-          state[key] = value
-          origins[key] = file.pointer
-        }
-      }
-      for assignment in spec.assignments {
-        let { key, pointer, binding, } = assignment
-        let seen : Map[(String, String), Bool] = Map([])
-        let value = match binding {
-          Inherit => inventory.host.get(key).unwrap_or(Missing)
-          Interpolate(parts) =>
-            evaluate(parts, inventory.host, (code, source_key) => {
-              let identity = (code, source_key)
-              if !seen.contains(identity) {
-                seen[identity] = true
-                findings.push({
-                  target,
-                  service,
-                  key,
-                  source_key,
-                  pointer,
-                  code,
-                })
-              }
-            })
-        }
-        state[key] = value
-        origins[key] = pointer
-      }
+      let (state, origins) = resolve_bindings(
+        spec, inventory, target, service, findings,
+      )
       for key in required.get(service).unwrap_or([]) {
         let pointer = origins.get(key).unwrap_or(root + "/environment")
-        match state.get(key).unwrap_or(Missing) {
-          Nonempty => ()
-          state =>
-            findings.push({
-              target,
-              service,
-              key,
-              pointer,
-              source_key: "",
-              code: if state == Empty {
-                "empty-container-binding"
-              } else {
-                "missing-container-binding"
-              },
-            })
+        if required_finding(
+            target,
+            service,
+            key,
+            pointer,
+            state.get(key).unwrap_or(Missing),
+          )
+          is Some(finding) {
+          findings.push(finding)
         }
       }
     }

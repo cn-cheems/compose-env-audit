@@ -106,6 +106,21 @@ after_policy=new)` for this comparison.
 
 ## Library and verification
 
+To investigate a particular key, run `explain` with one Compose snapshot and
+its policy. For example, the production database password resolves as empty
+and the finding identifies the missing `DB_PASSWORD` reference.
+
+```console
+moon run cmd/main -- explain examples/nextcloud/after.json examples/nextcloud/policy.json production db POSTGRES_PASSWORD
+```
+
+The trace lists env-file contributions first and any inline or inherited
+assignment last. It includes the effective availability, declaration pointers,
+and relevant findings without printing expression text or values. A key with no
+declaration has state `missing` and an empty steps list. A valid query exits 0
+even if it reports findings. Use the audit command to gate deployment.
+MoonBit callers can use `explain_binding` with the same inputs.
+
 Import `cn-cheems/compose-env-audit` and call `audit(before, after, policy)`.
 Use `Report::passed` for CI, `Report::findings` for the full candidate result,
 `Report::introduced` for new finding identities and `Report::to_json` to export.
