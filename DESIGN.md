@@ -1,0 +1,50 @@
+# ComposeEnvAudit 0.1
+
+ComposeEnvAudit translates service environment declarations into requirements
+and evaluates them against explicit deployment inventories. The result identifies
+the target, service, destination variable, source variable and JSON Pointer.
+
+## Workflows
+
+1. A service moves a database password from a local literal to a host variable.
+   CI compares the old and new Compose declarations. Staging supplies the new
+   variable. Production still supplies the old one. The report identifies the
+   production service that would receive an empty value.
+2. An application requires a credential inside its container. A reviewer removes
+   the service binding while the deployment inventory still contains the host
+   variable. The repository's required-key policy identifies the missing
+   injection. Restoring the declaration clears the finding.
+3. A team moves defaults into an env file and keeps an environment override.
+   A reviewer identifies a blank override that wins over the nonempty file
+   value. Changing the override to a nonempty binding clears the finding.
+
+## Contract
+
+`audit(before, after, policy)` receives three strict JSON documents and returns
+a report. The CLI reads files and emits versioned JSON with exit statuses for
+pass, candidate findings and invalid input. Native and Wasm host the CLI. The
+pure library is designed for Wasm, Wasm GC, JavaScript and native.
+
+The audited scope is service-level `environment` and `env_file`. Environment
+maps and lists, null pass-through, ordered simple env-file paths and common
+Compose interpolation operators are supported. Inventories describe whether
+a key is empty or nonempty. An absent key means missing. File inventories
+represent effective keys after upstream env-file parsing. The auditor handles
+no secret values from those inventories.
+
+The v0.1 input is Compose-shaped JSON, with one effective service set shared
+by the targets in the policy. Raw YAML, include, extends, profiles, and structured
+env-file entries are outside this profile. Image defaults, command strings,
+build arguments and unrelated Compose fields are outside the audit. Required
+container keys are stated in the policy. The report covers only these inputs.
+Invalid syntax, ambiguous duplicate declarations, missing env-file inventories,
+and unrecognized policy fields produce errors. No input file is modified.
+
+## Verification and roadmap
+
+The Nextcloud and PostgreSQL example adapts a public Docker Compose sample to a
+two-target deployment. The demo replays a failing PR and a corrected deployment
+without containers, credentials or network access.
+
+After the core gate, add provenance for multi-file Compose projections, then
+add explicitly selected per-target service sets and deployment inventory adapters.

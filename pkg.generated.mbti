@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "cn-cheems/compose-env-audit"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn audit(String, String, String) -> Report raise InputError
+
+// Errors
+pub(all) suberror InputError {
+  InputError(String, String)
+}
+
+// Types and methods
+pub struct Finding {
+  target : String
+  service : String
+  key : String
+  source_key : String
+  pointer : String
+  code : String
+}
+
+pub struct Report {
+  // private fields
+}
+pub fn Report::findings(Self) -> Array[Finding]
+pub fn Report::introduced(Self) -> Array[Finding]
+pub fn Report::passed(Self) -> Bool
+pub fn Report::to_json(Self) -> @json.Json
+
+// Type aliases
+
+// Traits

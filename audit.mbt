@@ -1,0 +1,440 @@
+///|
+pub(all) suberror InputError {
+  InputError(String, String)
+}
+
+///|
+pub struct Finding {
+  target : String
+  service : String
+  key : String
+  source_key : String
+  pointer : String
+  code : String
+}
+
+///|
+pub struct Report {
+  priv candidate : Array[Finding]
+  priv introduced : Array[Finding]
+}
+
+///|
+pub fn Report::passed(self : Report) -> Bool {
+  self.candidate.is_empty()
+}
+
+///|
+pub fn Report::findings(self : Report) -> Array[Finding] {
+  self.candidate.copy()
+}
+
+///|
+pub fn Report::introduced(self : Report) -> Array[Finding] {
+  self.introduced.copy()
+}
+
+///|
+fn finding_json(f : Finding) -> Json {
+  Json::object({
+    "target": Json::string(f.target),
+    "service": Json::string(f.service),
+    "key": Json::string(f.key),
+    "source_key": Json::string(f.source_key),
+    "pointer": Json::string(f.pointer),
+    "code": Json::string(f.code),
+  })
+}
+
+///|
+pub fn Report::to_json(self : Report) -> Json {
+  Json::object({
+    "version": Json::number(1.0),
+    "passed": Json::boolean(self.passed()),
+    "findings": Json::array(self.candidate.map(finding_json)),
+    "introduced": Json::array(self.introduced.map(finding_json)),
+  })
+}
+
+///|
+priv enum Binding {
+  Inherit
+  Interpolate(Array[Part])
+}
+
+///|
+priv struct Assignment {
+  key : String
+  pointer : String
+  binding : Binding
+}
+
+///|
+priv struct Service {
+  files : Array[(String, String)]
+  assignments : Array[Assignment]
+}
+
+///|
+priv struct Target {
+  host : Map[String, State]
+  files : Map[String, Map[String, State]]
+}
+
+///|
+fn parse_input(text : String, label : String) -> Json raise InputError {
+  guard text.length() <= 1048576 else {
+    raise InputError(label, "document exceeds 1048576 code units")
+  }
+  @json.parse(text, max_nesting_depth=48, reject_duplicate_keys=true) catch {
+    _ => raise InputError(label, "expected strict JSON with unique keys")
+  }
+}
+
+///|
+fn object(value : Json, path : String) -> Map[String, Json] raise InputError {
+  guard value is Object(row) else {
+    raise InputError(path, "expected an object")
+  }
+  row
+}
+
+///|
+fn pointer_key(key : String) -> String {
+  key.replace_all(old="~", new="~0").replace_all(old="/", new="~1")
+}
+
+///|
+fn[V] keys(map : Map[String, V]) -> Array[String] {
+  let names = map.keys().to_array()
+  names.sort_by((a, b) => a.lexical_compare(b))
+  names
+}
+
+///|
+fn check_label(value : String, path : String) -> Unit raise InputError {
+  guard !value.is_empty() &&
+    value.length() <= 128 &&
+    value.iter().all(ch => name_char(ch) || ch == '-' || ch == '.') else {
+    raise InputError(path, "invalid service or target identifier")
+  }
+}
+
+///|
+fn parse_assignments(
+  value : Json,
+  path : String,
+) -> Array[Assignment] raise InputError {
+  let rows = []
+  let seen : Map[String, Bool] = Map([])
+  fn add(
+    key : String,
+    value : Json,
+    pointer : String,
+  ) -> Unit raise InputError {
+    guard valid_name(key) else {
+      raise InputError(pointer, "invalid variable name")
+    }
+    guard !seen.contains(key) else {
+      raise InputError(pointer, "duplicate environment assignment")
+    }
+    seen[key] = true
+    let binding = match value {
+      Null => Inherit
+      String(text) => Interpolate(parse_parts(text, pointer))
+      Number(_) => Interpolate([Literal])
+      _ => raise InputError(pointer, "expected string, number or null")
+    }
+    rows.push({ key, pointer, binding, })
+  }
+  match value {
+    Object(map) =>
+      for key in keys(map) {
+        add(key, map[key], path + "/" + pointer_key(key))
+      }
+    Array(list) =>
+      for index, row in list {
+        let pointer = path + "/" + index.to_string()
+        guard row is String(text) else {
+          raise InputError(pointer, "expected a variable assignment string")
+        }
+        match text.split_once("=") {
+          Some((key, value)) =>
+            add(key.to_owned(), Json::string(value.to_owned()), pointer)
+          None => add(text, Json::null(), pointer)
+        }
+      }
+    _ => raise InputError(path, "expected an environment map or list")
+  }
+  rows
+}
+
+///|
+fn parse_services(
+  text : String,
+  label : String,
+) -> Map[String, Service] raise InputError {
+  let root = object(parse_input(text, label), label)
+  guard !root.contains("include") else {
+    raise InputError(
+      label + "/include",
+      "use a single effective Compose document",
+    )
+  }
+  let input = object(
+    root.get("services").unwrap_or(Json::null()),
+    label + "/services",
+  )
+  let services = Map([])
+  for name in keys(input) {
+    check_label(name, label + "/services")
+    let path = label + "/services/" + name
+    let service = object(input[name], path)
+    guard !service.contains("extends") && !service.contains("profiles") else {
+      raise InputError(
+        path, "extends and profiles require an effective service set",
+      )
+    }
+    let env_file = "/services/" + name + "/env_file"
+    let files = match service.get("env_file") {
+      None => []
+      Some(String(path)) => [(path, env_file)]
+      Some(Array(files)) =>
+        files.mapi((index, file) => {
+          guard file is String(name) else {
+            raise InputError(
+              path + "/env_file",
+              "expected simple env-file paths",
+            )
+          }
+          (name, env_file + "/" + index.to_string())
+        })
+      _ =>
+        raise InputError(
+          path + "/env_file",
+          "expected a string or array of strings",
+        )
+    }
+    for (file, _) in files {
+      guard !file.is_empty() && !file.contains("$") else {
+        raise InputError(
+          path + "/env_file",
+          "expected a nonempty, literal env-file path",
+        )
+      }
+    }
+    let assignments = match service.get("environment") {
+      None => []
+      Some(value) =>
+        parse_assignments(value, "/services/" + name + "/environment")
+    }
+    services[name] = { files, assignments, }
+  }
+  services
+}
+
+///|
+fn parse_inventory(
+  value : Json,
+  path : String,
+) -> Map[String, State] raise InputError {
+  let row = object(value, path)
+  let inventory = Map([])
+  for key in keys(row) {
+    guard valid_name(key) else {
+      raise InputError(path, "invalid inventory variable name")
+    }
+    inventory[key] = match row[key] {
+      String("empty") => Empty
+      String("nonempty") => Nonempty
+      _ => raise InputError(path + "/" + key, "expected empty or nonempty")
+    }
+  }
+  inventory
+}
+
+///|
+fn parse_policy(
+  text : String,
+) -> (Map[String, Target], Map[String, Array[String]]) raise InputError {
+  let root = object(parse_input(text, "policy"), "policy")
+  guard root.length() == 2 &&
+    root.contains("targets") &&
+    root.contains("required") else {
+    raise InputError("policy", "expected exactly targets and required")
+  }
+  let input = object(root["targets"], "policy/targets")
+  guard input.length() > 0 && input.length() <= 32 else {
+    raise InputError("policy/targets", "expected 1 to 32 targets")
+  }
+  let targets = Map([])
+  for name in keys(input) {
+    check_label(name, "policy/targets")
+    let path = "policy/targets/" + name
+    let row = object(input[name], path)
+    guard row.length() == 2 && row.contains("host") && row.contains("files") else {
+      raise InputError(path, "expected exactly host and files inventories")
+    }
+    let file_rows = object(row["files"], path + "/files")
+    let files = Map([])
+    for file in keys(file_rows) {
+      files[file] = parse_inventory(file_rows[file], path + "/files")
+    }
+    targets[name] = {
+      host: parse_inventory(row["host"], path + "/host"),
+      files,
+    }
+  }
+  let required = Map([])
+  let requirements = object(root["required"], "policy/required")
+  for name in keys(requirements) {
+    check_label(name, "policy/required")
+    guard requirements[name] is Array(list) else {
+      raise InputError("policy/required/" + name, "expected variable names")
+    }
+    let names = []
+    let unique : Map[String, Bool] = Map([])
+    for item in list {
+      guard item is String(key) && valid_name(key) && !unique.contains(key) else {
+        raise InputError(
+          "policy/required/" + name,
+          "expected unique variable names",
+        )
+      }
+      unique[key] = true
+      names.push(key)
+    }
+    names.sort_by((a, b) => a.lexical_compare(b))
+    required[name] = names
+  }
+  (targets, required)
+}
+
+///|
+fn check_snapshot(
+  services : Map[String, Service],
+  targets : Map[String, Target],
+  required : Map[String, Array[String]],
+) -> Array[Finding] raise InputError {
+  let findings = []
+  for target in keys(targets) {
+    let inventory = targets[target]
+    for service in keys(services) {
+      let spec = services[service]
+      let state : Map[String, State] = Map([])
+      let origins : Map[String, String] = Map([])
+      let root = "/services/" + service
+      for (file, location) in spec.files {
+        guard inventory.files.get(file) is Some(file_inventory) else {
+          raise InputError(
+            location,
+            "missing env-file inventory for target " + target,
+          )
+        }
+        for key, value in file_inventory {
+          state[key] = value
+          origins[key] = location
+        }
+      }
+      for assignment in spec.assignments {
+        let { key, pointer, binding, } = assignment
+        let seen : Map[(String, String), Bool] = Map([])
+        let value = match binding {
+          Inherit => inventory.host.get(key).unwrap_or(Missing)
+          Interpolate(parts) =>
+            evaluate(parts, inventory.host, (code, source_key) => {
+              let identity = (code, source_key)
+              if !seen.contains(identity) {
+                seen[identity] = true
+                findings.push({
+                  target,
+                  service,
+                  key,
+                  source_key,
+                  pointer,
+                  code,
+                })
+              }
+            })
+        }
+        state[key] = value
+        origins[key] = pointer
+      }
+      for key in required.get(service).unwrap_or([]) {
+        let pointer = origins.get(key).unwrap_or(root + "/environment")
+        match state.get(key).unwrap_or(Missing) {
+          Nonempty => ()
+          state =>
+            findings.push({
+              target,
+              service,
+              key,
+              pointer,
+              source_key: "",
+              code: if state == Empty {
+                "empty-container-binding"
+              } else {
+                "missing-container-binding"
+              },
+            })
+        }
+      }
+    }
+    for service in keys(required) {
+      if !services.contains(service) {
+        for key in required[service] {
+          findings.push({
+            target,
+            service,
+            key,
+            pointer: "/services/" + service,
+            source_key: "",
+            code: "missing-service",
+          })
+        }
+      }
+    }
+  }
+  guard findings.length() <= 20000 else {
+    raise InputError("/services", "audit exceeds the 20000 finding limit")
+  }
+  findings
+}
+
+///|
+/// Evaluate both Compose documents against the same deployment inventories.
+/// The gate fails on all candidate findings, including pre-existing ones.
+pub fn audit(
+  before : String,
+  after : String,
+  policy : String,
+) -> Report raise InputError {
+  let (targets, required) = parse_policy(policy)
+  let previous = check_snapshot(
+    parse_services(before, "before"),
+    targets,
+    required,
+  )
+  let candidate = check_snapshot(
+    parse_services(after, "after"),
+    targets,
+    required,
+  )
+  fn identity(finding : Finding) -> String {
+    // A list item's position can change without changing the unmet requirement.
+    Json::array([
+      Json::string(finding.target),
+      Json::string(finding.service),
+      Json::string(finding.key),
+      Json::string(finding.source_key),
+      Json::string(finding.code),
+    ]).stringify()
+  }
+  let known = Map::from_array(
+    previous.map(finding => (identity(finding), true)),
+  )
+  let introduced = candidate.filter(finding => {
+    !known.contains(identity(finding))
+  })
+  { candidate, introduced, }
+}

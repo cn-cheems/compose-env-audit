@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/core/json",
+}
+
+import {
+  "cn-cheems/compose-env-audit" @audit,
+  "moonbitlang/core/json",
+} for "test"

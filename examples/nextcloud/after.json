@@ -1,0 +1,6 @@
+{
+  "services": {
+    "nc": {"environment": {"POSTGRES_HOST": "db", "POSTGRES_PASSWORD": "${DB_PASSWORD:?supply DB_PASSWORD}"}},
+    "db": {"environment": {"POSTGRES_PASSWORD": "${DB_PASSWORD:?supply DB_PASSWORD}"}}
+  }
+}

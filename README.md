@@ -1,0 +1,89 @@
+# ComposeEnvAudit
+
+Audit container environment bindings before a Compose release. The report names
+the deployment target, service, container key, referenced host key and declaration
+pointer. Reviewers can see both the candidate findings and the ones introduced
+by the change. Policy inventories record names and availability states.
+
+## Run the example
+
+The checked-in Nextcloud and PostgreSQL example adapts Docker's public
+`awesome-compose` sample. It replaces the sample password literal with a
+required host variable. Staging supplies the new key. Production still
+supplies its old key. [Sample source](https://github.com/docker/awesome-compose/tree/master/nextcloud-postgres)
+
+```console
+moon update
+moon run cmd/main -- examples/nextcloud/before.json examples/nextcloud/after.json examples/nextcloud/policy.json
+moon run cmd/main -- examples/nextcloud/before.json examples/nextcloud/after.json examples/nextcloud/fixed-policy.json
+```
+
+The first audit exits with code 1 and reports missing references and empty
+container bindings on production. The audit with the corrected policy exits with code 0. Invalid input
+exits with code 2 and an error on stderr. Both valid runs print versioned JSON.
+
+## Supply your own deployment inventories
+
+Use strict UTF-8 JSON with a Compose `services` object. The audited fields are
+`environment` and `env_file`. A map value of `null` or a bare list key inherits
+the corresponding host variable. Inline assignments override env files even
+when the resulting value is empty or absent. Env-file inventories list effective
+keys and are applied in file order.
+
+```json
+{
+  "targets": {
+    "production": {
+      "host": {"DB_PASSWORD": "nonempty"},
+      "files": {"./defaults.env": {"DB_USER": "nonempty"}}
+    }
+  },
+  "required": {"api": ["DB_PASSWORD", "DB_USER"]}
+}
+```
+
+The host inventory describes the values available for Compose interpolation and
+pass-through after the deployment tooling has applied its own source precedence.
+The allowed states are `empty` and `nonempty`. An unlisted key is absent.
+Required container bindings must be nonempty. Provide inventories for each
+referenced env file. No Docker daemon is needed to run the auditor.
+
+For a Compose YAML project, Docker Compose offers `config --format json
+--no-interpolate --no-env-resolution --no-normalize --no-path-resolution` as a
+conversion starting point. Keep the input JSON under review and verify that
+its service environment declarations retain pass-through entries, variable
+references and env-file paths. [Docker Compose config](https://docs.docker.com/reference/cli/docker/compose/config/)
+
+The loader supports one effective service set shared by all policy targets.
+Raw YAML, `include`, `extends`, `profiles` and structured env-file entries are
+outside this version's profile. Image defaults, build arguments, commands and
+other service fields are outside audit coverage. Interpolation in audited
+assignments supports `$VAR`, braced references, `$$`, and the default, required
+and alternate operators with or without a colon. [Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/)
+
+## Library and verification
+
+Import `cn-cheems/compose-env-audit` and call `audit(before, after, policy)`.
+Use `Report::passed` for CI, `Report::findings` for the full candidate result,
+`Report::introduced` for new finding identities and `Report::to_json` to export.
+`InputError` carries a location and a corrective message.
+
+```console
+moon run --deny-warn scripts/verify.mbtx
+```
+
+The verification script exercises the library on four targets and runs the
+failing and corrected CLI cases on Wasm and native. It uses the pinned compiler
+`0.10.22+124d61d05`, Node.js for JavaScript, and a local C toolchain for native.
+The project design and roadmap are in [DESIGN.md](DESIGN.md).
+
+## License and sources
+
+- Project code uses [Apache-2.0](LICENSE).
+- The `nc` and `db` environment declarations in `examples/nextcloud` are adapted
+  from Docker's Nextcloud/PostgreSQL sample under CC0-1.0. The before example
+  retains the relevant declarations. The candidate and inventories model a
+  credential migration using fictional deployment targets and availability
+  states. [Docker sample](https://github.com/docker/awesome-compose/blob/master/nextcloud-postgres/compose.yaml) · [CC0 license](https://github.com/docker/awesome-compose/blob/master/LICENSE)
+- The CLI depends on MoonBit Async, distributed under Apache-2.0.
+  [Dependency source](https://github.com/moonbitlang/async)

@@ -1,0 +1,115 @@
+///|
+let two_targets : String =
+  #|{"targets":{"prod":{"host":{"DB_OLD":"nonempty","OVERRIDE":"empty"},"files":{"base.env":{"DB":"nonempty"}}},"stage":{"host":{"DB_NEW":"nonempty"},"files":{"base.env":{"DB":"nonempty"}}}},"required":{"api":["DB"]}}
+
+///|
+test "production alone misses the renamed variable and diagnostics omit values" {
+  let before =
+    #|{"services":{"api":{"environment":{"DB":"sensitive-example"}}}}
+  let after =
+    #|{"services":{"api":{"environment":{"DB":"${DB_NEW:?sensitive-message}"}}}}
+  let report = @audit.audit(before, after, two_targets)
+  assert_false(report.passed())
+  let findings = report.introduced()
+  assert_eq(findings.length(), 2)
+  assert_eq(findings[0].source_key, "DB_NEW")
+  assert_eq(findings[0].target, "prod")
+  assert_eq(findings[0].pointer, "/services/api/environment/DB")
+  assert_eq(findings[0].code, "required-reference")
+  assert_false(report.to_json().stringify().contains("sensitive"))
+}
+
+///|
+test "missing injection, override precedence and explicit defaults" {
+  let before =
+    #|{"services":{"api":{"env_file":"base.env"}}}
+  let empty =
+    #|{"services":{"api":{"env_file":["base.env"],"environment":["DB=${OVERRIDE-default}"]}}}
+  let fallback =
+    #|{"services":{"api":{"env_file":"base.env","environment":{"DB":"${OVERRIDE:-${DB_NEW:-local}}"}}}}
+  let bypass =
+    #|{"services":{"api":{"environment":{"UNRELATED":"$DB_OLD"}}}}
+  assert_true(@audit.audit(before, fallback, two_targets).passed())
+  let report = @audit.audit(before, empty, two_targets)
+  assert_eq(report.findings().length(), 1)
+  assert_eq(report.findings()[0].code, "empty-container-binding")
+  let omitted = @audit.audit(before, bypass, two_targets)
+  assert_true(
+    omitted.findings().any(f => f.code == "missing-container-binding"),
+  )
+}
+
+///|
+test "null pass-through masks env files and escaped dollars are literal" {
+  let inherited =
+    #|{"services":{"api":{"env_file":"base.env","environment":{"DB":null}}}}
+  let escaped =
+    #|{"services":{"api":{"environment":["DB=$${DO_NOT_LOOK_UP}"]}}}
+  let blocked = @audit.audit(inherited, inherited, two_targets)
+  assert_eq(blocked.findings().length(), 2)
+  assert_eq(blocked.introduced().length(), 0)
+  assert_true(@audit.audit(inherited, escaped, two_targets).passed())
+}
+
+///|
+test "invalid and unsupported input is rejected and subsequent audits recover" {
+  let valid =
+    #|{"services":{"api":{"environment":{"DB":"ok"}}}}
+  for
+    invalid in [
+      "{", "{\"services\":{},\"services\":{}}", "{\"include\":[],\"services\":{}}",
+      "{\"services\":{\"api\":{\"profiles\":[\"x\"]}}}", "{\"services\":{\"api\":{\"environment\":[\"DB=x\",\"DB=y\"]}}}",
+      "{\"services\":{\"api\":{\"env_file\":\"missing.env\"}}}", "{\"services\":{\"api\":{\"environment\":{\"DB\":\"${X:unknown}\"}}}}",
+    ] {
+    try @audit.audit(valid, invalid, two_targets) catch {
+      @audit.InputError(_, _) => ()
+    } noraise {
+      _ => fail("invalid projection was accepted")
+    }
+  }
+  assert_true(@audit.audit(valid, valid, two_targets).passed())
+}
+
+///|
+test "canonical map ordering and JSON report serialization round trip" {
+  let a =
+    #|{"services":{"api":{"environment":{"DB":"$UNSET","OTHER":"$MISSING"}}}}
+  let b =
+    #|{"services":{"api":{"environment":{"OTHER":"$MISSING","DB":"$UNSET"}}}}
+  let first = @audit.audit(a, a, two_targets).to_json().stringify()
+  let second = @audit.audit(a, b, two_targets).to_json().stringify()
+  assert_eq(first, second)
+  assert_eq(@json.parse(first).stringify(), first)
+}
+
+///|
+test "later env files override earlier ones and retain their source pointer" {
+  let before =
+    #|{"services":{"api":{"env_file":"first.env"}}}
+  let after =
+    #|{"services":{"api":{"env_file":["first.env","second.env"]}}}
+  let policy =
+    #|{"targets":{"prod":{"host":{},"files":{"first.env":{"DB":"nonempty"},"second.env":{"DB":"empty"}}}},"required":{"api":["DB"]}}
+  let findings = @audit.audit(before, after, policy).introduced()
+  assert_eq(findings.length(), 1)
+  assert_eq(findings[0].pointer, "/services/api/env_file/1")
+}
+
+///|
+test "assignment size and interpolation depth fail closed" {
+  let start = "{\"services\":{\"api\":{\"environment\":{\"DB\":\""
+  let end = "\"}}}}"
+  let boundary = start + "a".repeat(16384) + end
+  assert_true(@audit.audit(boundary, boundary, two_targets).passed())
+  for
+    invalid in [
+      start + "a".repeat(16385) + end,
+      start + "${A:-".repeat(17) + "value" + "}".repeat(17) + end,
+    ] {
+    try @audit.audit(boundary, invalid, two_targets) catch {
+      @audit.InputError(_, _) => ()
+    } noraise {
+      _ => fail("input over the documented limit was accepted")
+    }
+  }
+}

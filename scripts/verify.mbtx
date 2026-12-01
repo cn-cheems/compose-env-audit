@@ -1,0 +1,63 @@
+----
+import {
+  "moonbitlang/async@0.22.5/shell",
+}
+----
+
+///|
+async fn check_demo(
+  target : String,
+  policy : String,
+  expected : Int32,
+  value : String,
+) -> Unit {
+  let folder = "examples/nextcloud/"
+  let output = @shell.Cmd("moon", [
+    "run",
+    "--target",
+    target,
+    "--deny-warn",
+    "cmd/main",
+    "--",
+    folder + "before.json",
+    folder + "after.json",
+    folder + policy,
+  ]).output()
+  guard output.exit_code() == expected && output.stdout().contains(value) else {
+    fail(
+      "unexpected demo result for " +
+      target +
+      ": " +
+      output.stdout() +
+      output.stderr(),
+    )
+  }
+  println("CLI " + target + " " + policy + " passed")
+}
+
+///|
+async fn main {
+  @shell.Cmd("moon", ["fmt", "--check"]).run()
+  @shell.Cmd("moon", ["fmt", "--check", "scripts/verify.mbtx"]).run()
+  @shell.Cmd("moon", ["info", "--target", "all"]).run()
+  @shell.Cmd("git", [
+    "diff", "--exit-code", "--", "pkg.generated.mbti", "cmd/main/pkg.generated.mbti",
+  ]).run()
+  @shell.Cmd("moon", ["check", "--target", "all", "--deny-warn"]).run()
+  for target in ["wasm", "wasm-gc", "js", "native"] {
+    @shell.Cmd("moon", ["test", "--target", target, "--deny-warn"]).run()
+  }
+  for target in ["wasm", "native"] {
+    check_demo(target, "policy.json", 1, "required-reference")
+    check_demo(target, "fixed-policy.json", 0, "\"passed\":true")
+    let invalid = @shell.Cmd("moon", [
+      "run", "--target", target, "--deny-warn", "cmd/main", "--", "examples/nextcloud/before.json",
+      "examples/nextcloud/after.json", "examples/nextcloud/before.json",
+    ]).output()
+    guard invalid.exit_code() == 2 &&
+      invalid.stdout().is_empty() &&
+      invalid.stderr().contains("expected exactly targets and required") else {
+      fail("invalid policy did not produce an input error on " + target)
+    }
+  }
+}

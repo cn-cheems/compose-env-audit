@@ -1,0 +1,6 @@
+{
+  "services": {
+    "nc": {"environment": {"POSTGRES_HOST": "db", "POSTGRES_PASSWORD": "nextcloud"}},
+    "db": {"environment": {"POSTGRES_PASSWORD": "nextcloud"}}
+  }
+}
