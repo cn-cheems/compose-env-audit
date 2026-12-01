@@ -3,6 +3,44 @@ let two_targets : String =
   #|{"targets":{"prod":{"host":{"DB_OLD":"nonempty","OVERRIDE":"empty"},"files":{"base.env":{"DB":"nonempty"}}},"stage":{"host":{"DB_NEW":"nonempty"},"files":{"base.env":{"DB":"nonempty"}}}},"required":{"api":["DB"]}}
 
 ///|
+test "target requirements extend shared requirements without duplicate findings" {
+  let compose =
+    #|{"services":{"api":{"environment":{"DB":"ok"}}}}
+  let policy =
+    #|{"targets":{"prod":{"host":{},"files":{},"services":["api"],"required":{"api":["TOKEN","SHARED"]}},"stage":{"host":{},"files":{}}},"required":{"api":["DB","SHARED"]}}
+  let findings = @audit.audit(compose, compose, policy).findings()
+  assert_eq(findings.map(f => (f.target, f.key)), [
+    ("prod", "SHARED"),
+    ("prod", "TOKEN"),
+    ("stage", "SHARED"),
+  ])
+  let malformed = policy.replace_all(
+    old="\"services\":[\"api\"]",
+    new="\"services\":[]",
+  )
+  try @audit.audit(compose, compose, malformed) catch {
+    @audit.InputError(location, _) =>
+      assert_eq(location, "policy/targets/prod/required/api")
+  } noraise {
+    _ =>
+      fail(
+        "target-specific requirement outside its service selection was accepted",
+      )
+  }
+  let without_service =
+    #|{"services":{}}
+  let unscoped = policy.replace_all(old="\"services\":[\"api\"],", new="")
+  let missing = @audit.audit(compose, without_service, unscoped)
+  assert_eq(missing.introduced().map(f => (f.target, f.key)), [
+    ("prod", "DB"),
+    ("prod", "SHARED"),
+    ("prod", "TOKEN"),
+    ("stage", "DB"),
+    ("stage", "SHARED"),
+  ])
+}
+
+///|
 test "production alone misses the renamed variable and diagnostics omit values" {
   let before =
     #|{"services":{"api":{"environment":{"DB":"sensitive-example"}}}}

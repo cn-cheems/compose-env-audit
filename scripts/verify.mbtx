@@ -50,6 +50,9 @@ async fn main {
   for target in ["wasm", "native"] {
     check_demo(target, "policy.json", 1, "required-reference")
     check_demo(target, "fixed-policy.json", 0, "\"passed\":true")
+    check_demo(
+      target, "target-policy.json", 1, "{\"target\":\"production\",\"service\":\"db\",\"key\":\"POSTGRES_DB\"",
+    )
     let transition = @shell.Cmd("moon", [
       "run", "--target", target, "--deny-warn", "cmd/main", "--", "examples/nextcloud/after.json",
       "examples/nextcloud/after.json", "examples/nextcloud/policy.json", "--before-policy",

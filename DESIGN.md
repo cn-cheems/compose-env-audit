@@ -34,7 +34,7 @@ represent effective keys after upstream env-file parsing. The auditor handles
 no secret values from those inventories.
 
 The v0.1 input is Compose-shaped JSON. The policy can select an effective service
-set for each target. Raw YAML, include, extends and profiles are outside this
+set and add container requirements for each target. Raw YAML, include, extends and profiles are outside this
 profile. Image defaults, command strings,
 build arguments and unrelated Compose fields are outside the audit. Required
 container keys are stated in the policy. The report covers only these inputs.

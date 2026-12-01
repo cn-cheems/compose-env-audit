@@ -87,6 +87,7 @@ priv struct Target {
   host : Map[String, State]
   files : Map[String, Map[String, State]?]
   services : Array[String]?
+  required : Map[String, Array[String]]
 }
 
 ///|
@@ -295,6 +296,31 @@ fn parse_inventory(
 }
 
 ///|
+fn parse_requirements(
+  value : Json,
+  path : String,
+) -> Map[String, Array[String]] raise InputError {
+  let required = Map([])
+  let requirements = object(value, path)
+  for name in keys(requirements) {
+    check_label(name, path)
+    let service_path = path + "/" + name
+    guard requirements[name] is Array(list) else {
+      raise InputError(service_path, "expected variable names")
+    }
+    let unique : Map[String, Bool] = Map([])
+    for item in list {
+      guard item is String(key) && valid_name(key) && !unique.contains(key) else {
+        raise InputError(service_path, "expected unique variable names")
+      }
+      unique[key] = true
+    }
+    required[name] = keys(unique)
+  }
+  required
+}
+
+///|
 fn parse_policy(
   text : String,
 ) -> (Map[String, Target], Map[String, Array[String]]) raise InputError {
@@ -315,8 +341,17 @@ fn parse_policy(
     let row = object(input[name], path)
     guard row.contains("host") &&
       row.contains("files") &&
-      (row.length() == 2 || (row.length() == 3 && row.contains("services"))) else {
-      raise InputError(path, "expected host, files and optional services")
+      row
+      .keys()
+      .all(key => {
+        key == "host" ||
+        key == "files" ||
+        key == "services" ||
+        key == "required"
+      }) else {
+      raise InputError(
+        path, "expected host, files, optional services and optional required",
+      )
     }
     let file_rows = object(row["files"], path + "/files")
     let files = Map([])
@@ -355,35 +390,50 @@ fn parse_policy(
           "expected an array of service names",
         )
     }
+    let required = match row.get("required") {
+      None => Map([])
+      Some(value) => parse_requirements(value, path + "/required")
+    }
+    if services is Some(selected) {
+      for service in keys(required) {
+        guard selected.contains(service) else {
+          raise InputError(
+            path + "/required/" + service,
+            "service is outside the target's selected services",
+          )
+        }
+      }
+    }
     targets[name] = {
       host: parse_inventory(row["host"], path + "/host"),
       files,
       services,
+      required,
     }
   }
-  let required = Map([])
-  let requirements = object(root["required"], "policy/required")
-  for name in keys(requirements) {
-    check_label(name, "policy/required")
-    guard requirements[name] is Array(list) else {
-      raise InputError("policy/required/" + name, "expected variable names")
-    }
-    let names = []
+  (targets, parse_requirements(root["required"], "policy/required"))
+}
+
+///|
+fn merge_requirements(
+  shared : Map[String, Array[String]],
+  target_required : Map[String, Array[String]],
+) -> Map[String, Array[String]] {
+  if target_required.is_empty() {
+    return shared
+  }
+  let merged = Map::from_array(shared.iter().to_array())
+  for service, additional in target_required {
     let unique : Map[String, Bool] = Map([])
-    for item in list {
-      guard item is String(key) && valid_name(key) && !unique.contains(key) else {
-        raise InputError(
-          "policy/required/" + name,
-          "expected unique variable names",
-        )
-      }
+    for key in shared.get(service).unwrap_or([]) {
       unique[key] = true
-      names.push(key)
     }
-    names.sort_by((a, b) => a.lexical_compare(b))
-    required[name] = names
+    for key in additional {
+      unique[key] = true
+    }
+    merged[service] = keys(unique)
   }
-  (targets, required)
+  merged
 }
 
 ///|
@@ -395,6 +445,7 @@ fn check_snapshot(
   let findings = []
   for target in keys(targets) {
     let inventory = targets[target]
+    let required = merge_requirements(required, inventory.required)
     let selected = match inventory.services {
       Some(names) => names
       None => keys(services)

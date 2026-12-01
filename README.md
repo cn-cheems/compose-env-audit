@@ -71,6 +71,18 @@ references and env-file paths. [Docker Compose config](https://docs.docker.com/r
 By default each target audits every service. Set `"services": ["api", "db"]`
 inside a target to audit only those deployed services. A selected service absent
 from the candidate triggers a `missing-service` finding.
+
+A target can add required container keys with a nested `"required"` map.
+Its lists are combined with shared requirements for that target, and repeated
+keys across the two maps are checked once. If the target selects services
+explicitly, every service named in its nested requirements must be selected.
+For example, this Nextcloud policy requires an explicit database name only on
+production.
+
+```console
+moon run cmd/main -- examples/nextcloud/before.json examples/nextcloud/after.json examples/nextcloud/target-policy.json
+```
+
 Raw YAML, `include`, `extends` and `profiles` are
 outside this version's profile. Image defaults, build arguments, commands and
 other service fields are outside audit coverage. Interpolation in audited
