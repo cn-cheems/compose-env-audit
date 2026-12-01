@@ -523,6 +523,46 @@ pub fn audit(
     targets,
     required,
   )
+  compare_snapshots(previous, candidate)
+}
+
+///|
+fn evaluate_snapshot(
+  text : String,
+  policy : String,
+  stage : String,
+) -> Array[Finding] raise InputError {
+  let services = parse_services(text, stage)
+  try {
+    let (targets, required) = parse_policy(policy)
+    check_snapshot(services, targets, required)
+  } catch {
+    InputError(location, reason) => {
+      let prefix = if location.has_prefix("/") { stage } else { stage + "/" }
+      raise InputError(prefix + location, reason)
+    }
+  }
+}
+
+///|
+/// Evaluate each Compose revision against its own deployment inventory.
+/// Match findings by target, service, keys and reason across the two snapshots.
+pub fn audit_transition(
+  before : String,
+  after : String,
+  before_policy~ : String,
+  after_policy~ : String,
+) -> Report raise InputError {
+  let previous = evaluate_snapshot(before, before_policy, "before")
+  let candidate = evaluate_snapshot(after, after_policy, "after")
+  compare_snapshots(previous, candidate)
+}
+
+///|
+fn compare_snapshots(
+  previous : Array[Finding],
+  candidate : Array[Finding],
+) -> Report {
   fn identity(finding : Finding) -> String {
     // A list item's position can change without changing the unmet requirement.
     Json::array([

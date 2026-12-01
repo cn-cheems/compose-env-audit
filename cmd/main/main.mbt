@@ -20,29 +20,49 @@ async fn read_input(path : String) -> String {
 }
 
 ///|
+async fn run_audit(
+  before : String,
+  after : String,
+  policy : String,
+  before_policy? : String,
+) -> Int32 {
+  let before = read_input(before)
+  let after = read_input(after)
+  let policy = read_input(policy)
+  let report = match before_policy {
+    None => @audit.audit(before, after, policy)
+    Some(path) =>
+      @audit.audit_transition(
+        before,
+        after,
+        before_policy=read_input(path),
+        after_policy=policy,
+      )
+  }
+  @stdio.stdout.write(report.to_json().stringify() + "\n")
+  if report.passed() {
+    0
+  } else {
+    1
+  }
+}
+
+///|
 async fn main {
   let code = try {
     match @env.args()[1:] {
       ["--help"] => {
-        println("Usage: compose-env-audit BEFORE.json AFTER.json POLICY.json")
+        println(
+          "Usage: compose-env-audit BEFORE.json AFTER.json POLICY.json [--before-policy OLD_POLICY.json]",
+        )
         0
       }
-      [before, after, policy] => {
-        let report = @audit.audit(
-          read_input(before),
-          read_input(after),
-          read_input(policy),
-        )
-        @stdio.stdout.write(report.to_json().stringify() + "\n")
-        if report.passed() {
-          0
-        } else {
-          1
-        }
-      }
+      [before, after, policy] => run_audit(before, after, policy)
+      [before, after, policy, "--before-policy", before_policy] =>
+        run_audit(before, after, policy, before_policy~)
       _ =>
         raise @audit.InputError(
-          "arguments", "expected BEFORE.json AFTER.json POLICY.json",
+          "arguments", "expected BEFORE.json AFTER.json POLICY.json [--before-policy OLD_POLICY.json]",
         )
     }
   } catch {

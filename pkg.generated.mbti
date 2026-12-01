@@ -8,6 +8,8 @@ import {
 // Values
 pub fn audit(String, String, String) -> Report raise InputError
 
+pub fn audit_transition(String, String, before_policy~ : String, after_policy~ : String) -> Report raise InputError
+
 // Errors
 pub(all) suberror InputError {
   InputError(String, String)

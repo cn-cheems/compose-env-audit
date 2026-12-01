@@ -68,6 +68,21 @@ other service fields are outside audit coverage. Interpolation in audited
 assignments supports `$VAR`, braced references, `$$`, and the default, required
 and alternate operators with or without a colon. [Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/)
 
+## Compare deployment inventories
+
+Use the candidate policy as the third argument and pass the historical policy
+with `--before-policy`. Each revision uses its own inventory and required keys.
+For example, this detects an inventory regression even with identical Compose
+declarations.
+
+```console
+moon run cmd/main -- examples/nextcloud/after.json examples/nextcloud/after.json examples/nextcloud/policy.json --before-policy examples/nextcloud/fixed-policy.json
+```
+
+The JSON report lists the resulting production findings under `introduced`.
+From a library call, use `audit_transition(before, after, before_policy=old,
+after_policy=new)` for this comparison.
+
 ## Library and verification
 
 Import `cn-cheems/compose-env-audit` and call `audit(before, after, policy)`.

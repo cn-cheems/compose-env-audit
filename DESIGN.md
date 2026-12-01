@@ -21,7 +21,8 @@ the target, service, destination variable, source variable and JSON Pointer.
 ## Contract
 
 `audit(before, after, policy)` receives three strict JSON documents and returns
-a report. The CLI reads files and emits versioned JSON with exit statuses for
+a report. `audit_transition` evaluates the revisions against separate policies.
+The CLI reads files and emits versioned JSON with exit statuses for
 pass, candidate findings and invalid input. Native and Wasm host the CLI. The
 pure library is designed for Wasm, Wasm GC, JavaScript and native.
 

@@ -165,3 +165,40 @@ test "env file inventories distinguish absent, empty and explicitly unset" {
     _ => fail("optional env file without inventory was classified as absent")
   }
 }
+
+///|
+test "deployment transitions evaluate removed env files with the earlier policy" {
+  let old =
+    #|{"services":{"api":{"env_file":"old.env"}}}
+  let next =
+    #|{"services":{"api":{"environment":{"DB":"$DB_NEW"}}}}
+  let earlier =
+    #|{"targets":{"production":{"host":{},"files":{"old.env":{"DB":"nonempty"}}}},"required":{"api":["DB"]}}
+  let later =
+    #|{"targets":{"production":{"host":{"DB_NEW":"nonempty"},"files":{}}},"required":{"api":["DB"]}}
+  assert_true(
+    @audit.audit_transition(
+      old,
+      next,
+      before_policy=earlier,
+      after_policy=later,
+    ).passed(),
+  )
+  let missing = later.replace_all(old="\"DB_NEW\":\"nonempty\"", new="")
+  let report = @audit.audit_transition(
+    old,
+    next,
+    before_policy=earlier,
+    after_policy=missing,
+  )
+  assert_eq(report.introduced().length(), 2)
+  assert_eq(report.introduced()[0].source_key, "DB_NEW")
+  try
+    @audit.audit_transition(old, next, before_policy=later, after_policy=later)
+  catch {
+    @audit.InputError(location, _) =>
+      assert_eq(location, "before/services/api/env_file")
+  } noraise {
+    _ => fail("invalid old inventory was accepted")
+  }
+}

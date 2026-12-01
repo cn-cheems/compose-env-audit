@@ -50,6 +50,15 @@ async fn main {
   for target in ["wasm", "native"] {
     check_demo(target, "policy.json", 1, "required-reference")
     check_demo(target, "fixed-policy.json", 0, "\"passed\":true")
+    let transition = @shell.Cmd("moon", [
+      "run", "--target", target, "--deny-warn", "cmd/main", "--", "examples/nextcloud/after.json",
+      "examples/nextcloud/after.json", "examples/nextcloud/policy.json", "--before-policy",
+      "examples/nextcloud/fixed-policy.json",
+    ]).output()
+    guard transition.exit_code() == 1 &&
+      transition.stdout().contains("\"introduced\":[{\"target\":\"production\"") else {
+      fail("deployment inventory regression was not reported on " + target)
+    }
     let invalid = @shell.Cmd("moon", [
       "run", "--target", target, "--deny-warn", "cmd/main", "--", "examples/nextcloud/before.json",
       "examples/nextcloud/after.json", "examples/nextcloud/before.json",
