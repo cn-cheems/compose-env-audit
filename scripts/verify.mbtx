@@ -92,6 +92,22 @@ async fn main {
       regression.stdout() == transition.stdout() else {
       fail("a regression must block with the same report on " + target)
     }
+    let resolved = @shell.Cmd("moon", [
+      "run", "--target", target, "--deny-warn", "cmd/main", "--", "examples/nextcloud/after.json",
+      "examples/nextcloud/after.json", "examples/nextcloud/fixed-policy.json", "--delta",
+      "--before-policy", "examples/nextcloud/policy.json",
+    ]).output()
+    guard resolved.exit_code() == 0 &&
+      resolved
+      .stdout()
+      .contains(
+        "\"introduced\":[],\"persisting\":[],\"resolved\":[{\"target\":\"production\"",
+      ) else {
+      fail(
+        "a corrected deployment must report resolved production findings on " +
+        target,
+      )
+    }
     let invalid = @shell.Cmd("moon", [
       "run", "--target", target, "--deny-warn", "cmd/main", "--", "examples/nextcloud/before.json",
       "examples/nextcloud/after.json", "examples/nextcloud/before.json",

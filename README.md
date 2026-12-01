@@ -104,6 +104,19 @@ The JSON report lists the resulting production findings under `introduced`.
 From a library call, use `audit_transition(before, after, before_policy=old,
 after_policy=new)` for this comparison.
 
+Add `--delta` to review the full change in findings. This selects JSON version
+2 with `introduced`, `persisting` and `resolved` lists. Resolved findings use
+baseline pointers. The other two lists use candidate pointers. A declaration
+moving to another position does not by itself change finding identity.
+
+```console
+moon run cmd/main -- examples/nextcloud/after.json examples/nextcloud/after.json examples/nextcloud/fixed-policy.json --delta --before-policy examples/nextcloud/policy.json
+```
+
+The corrected production inventory clears the Nextcloud findings and produces
+exit code 0. Existing integrations receive version 1 by default. In MoonBit,
+use `Report::persisting`, `Report::resolved` or `Report::to_delta_json`.
+
 ## Library and verification
 
 To investigate a particular key, run `explain` with one Compose snapshot and

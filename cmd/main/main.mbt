@@ -20,7 +20,7 @@ async fn read_input(path : String) -> String {
 }
 
 ///|
-let usage : String = "Usage: compose-env-audit BEFORE.json AFTER.json POLICY.json [--before-policy OLD_POLICY.json] [--regressions-only]"
+let usage : String = "Usage: compose-env-audit BEFORE.json AFTER.json POLICY.json [--before-policy OLD_POLICY.json] [--regressions-only] [--delta]"
 
 ///|
 let explain_usage : String = "       compose-env-audit explain COMPOSE.json POLICY.json TARGET SERVICE KEY"
@@ -49,9 +49,33 @@ async fn run_audit(
   before : String,
   after : String,
   policy : String,
-  before_policy? : String,
-  regressions_only~ : Bool = false,
+  options : ArrayView[String],
 ) -> Int32 {
+  let mut before_policy = None
+  let mut regressions_only = false
+  let mut delta = false
+  let mut index = 0
+  while index < options.length() {
+    match options[index] {
+      "--before-policy" if before_policy is None => {
+        index += 1
+        guard options.get(index) is Some(path) else {
+          raise @audit.InputError(
+            "arguments", "expected a path after --before-policy",
+          )
+        }
+        before_policy = Some(path)
+      }
+      "--regressions-only" if !regressions_only => regressions_only = true
+      "--delta" if !delta => delta = true
+      _ =>
+        raise @audit.InputError(
+          "arguments",
+          "unknown or repeated audit option. " + usage,
+        )
+    }
+    index += 1
+  }
   let before = read_input(before)
   let after = read_input(after)
   let policy = read_input(policy)
@@ -65,7 +89,8 @@ async fn run_audit(
         after_policy=policy,
       )
   }
-  @stdio.stdout.write(report.to_json().stringify() + "\n")
+  let json = if delta { report.to_delta_json() } else { report.to_json() }
+  @stdio.stdout.write(json.stringify() + "\n")
   let passes = if regressions_only {
     report.introduced().is_empty()
   } else {
@@ -89,28 +114,8 @@ async fn main {
       }
       ["explain", compose, policy, target, service, key] =>
         run_explain(compose, policy, target, service, key)
-      [before, after, policy] => run_audit(before, after, policy)
-      [before, after, policy, "--regressions-only"] =>
-        run_audit(before, after, policy, regressions_only=true)
-      [before, after, policy, "--before-policy", before_policy] =>
-        run_audit(before, after, policy, before_policy~)
-      [
-        before,
-        after,
-        policy,
-        "--before-policy",
-        before_policy,
-        "--regressions-only",
-      ]
-      | [
-        before,
-        after,
-        policy,
-        "--regressions-only",
-        "--before-policy",
-        before_policy,
-      ] =>
-        run_audit(before, after, policy, before_policy~, regressions_only=true)
+      [before, after, policy, .. options] =>
+        run_audit(before, after, policy, options)
       _ => raise @audit.InputError("arguments", usage)
     }
   } catch {

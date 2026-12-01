@@ -17,6 +17,8 @@ pub struct Finding {
 pub struct Report {
   priv candidate : Array[Finding]
   priv introduced : Array[Finding]
+  priv persisting : Array[Finding]
+  priv resolved : Array[Finding]
 }
 
 ///|
@@ -32,6 +34,18 @@ pub fn Report::findings(self : Report) -> Array[Finding] {
 ///|
 pub fn Report::introduced(self : Report) -> Array[Finding] {
   self.introduced.copy()
+}
+
+///|
+/// Return candidate findings that already existed in the baseline.
+pub fn Report::persisting(self : Report) -> Array[Finding] {
+  self.persisting.copy()
+}
+
+///|
+/// Return baseline findings absent from the candidate, with baseline pointers.
+pub fn Report::resolved(self : Report) -> Array[Finding] {
+  self.resolved.copy()
 }
 
 ///|
@@ -53,6 +67,18 @@ pub fn Report::to_json(self : Report) -> Json {
     "passed": Json::boolean(self.passed()),
     "findings": Json::array(self.candidate.map(finding_json)),
     "introduced": Json::array(self.introduced.map(finding_json)),
+  })
+}
+
+///|
+/// Export the audit delta with pointers from the appropriate revision.
+pub fn Report::to_delta_json(self : Report) -> Json {
+  Json::object({
+    "version": Json::number(2.0),
+    "passed": Json::boolean(self.passed()),
+    "introduced": Json::array(self.introduced.map(finding_json)),
+    "persisting": Json::array(self.persisting.map(finding_json)),
+    "resolved": Json::array(self.resolved.map(finding_json)),
   })
 }
 
@@ -573,8 +599,18 @@ fn compare_snapshots(
   let known = Map::from_array(
     previous.map(finding => (identity(finding), true)),
   )
-  let introduced = candidate.filter(finding => {
-    !known.contains(identity(finding))
-  })
-  { candidate, introduced, }
+  let active : Map[String, Bool] = Map([])
+  let introduced = []
+  let persisting = []
+  for finding in candidate {
+    let key = identity(finding)
+    active[key] = true
+    if known.contains(key) {
+      persisting.push(finding)
+    } else {
+      introduced.push(finding)
+    }
+  }
+  let resolved = previous.filter(finding => !active.contains(identity(finding)))
+  { candidate, introduced, persisting, resolved, }
 }
