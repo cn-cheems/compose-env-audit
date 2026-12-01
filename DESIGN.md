@@ -26,15 +26,15 @@ pass, candidate findings and invalid input. Native and Wasm host the CLI. The
 pure library is designed for Wasm, Wasm GC, JavaScript and native.
 
 The audited scope is service-level `environment` and `env_file`. Environment
-maps and lists, null pass-through, ordered simple env-file paths and common
+maps and lists, null pass-through, ordered env files, optional-file declarations and common
 Compose interpolation operators are supported. Inventories describe whether
 a key is empty or nonempty. An absent key means missing. File inventories
 represent effective keys after upstream env-file parsing. The auditor handles
 no secret values from those inventories.
 
 The v0.1 input is Compose-shaped JSON. The policy can select an effective service
-set for each target. Raw YAML, include, extends, profiles, and structured
-env-file entries are outside this profile. Image defaults, command strings,
+set for each target. Raw YAML, include, extends and profiles are outside this
+profile. Image defaults, command strings,
 build arguments and unrelated Compose fields are outside the audit. Required
 container keys are stated in the policy. The report covers only these inputs.
 Invalid syntax, ambiguous duplicate declarations, missing env-file inventories,

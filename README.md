@@ -28,7 +28,12 @@ Use strict UTF-8 JSON with a Compose `services` object. The audited fields are
 `environment` and `env_file`. A map value of `null` or a bare list key inherits
 the corresponding host variable. Inline assignments override env files even
 when the resulting value is empty or absent. Env-file inventories list effective
-keys and are applied in file order.
+keys and are applied in file order. Within a file inventory, `"unset"` removes
+a key supplied by an earlier file. Set a file inventory to `null` when you know
+the file is absent. An absent required file blocks the audit. A declaration such
+as `{"path":"./local.env","required":false}` allows that file to be absent.
+An explicit `format: "raw"` is accepted because inventories already represent
+the effective states after parsing. [Compose env-file reference](https://docs.docker.com/reference/compose-file/services/#env_file)
 
 ```json
 {
@@ -57,7 +62,7 @@ references and env-file paths. [Docker Compose config](https://docs.docker.com/r
 By default each target audits every service. Set `"services": ["api", "db"]`
 inside a target to audit only those deployed services. A selected service absent
 from the candidate triggers a `missing-service` finding.
-Raw YAML, `include`, `extends`, `profiles` and structured env-file entries are
+Raw YAML, `include`, `extends` and `profiles` are
 outside this version's profile. Image defaults, build arguments, commands and
 other service fields are outside audit coverage. Interpolation in audited
 assignments supports `$VAR`, braced references, `$$`, and the default, required

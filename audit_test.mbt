@@ -137,3 +137,31 @@ test "targets can select disjoint sets of services" {
     _ => fail("duplicate service selection was accepted")
   }
 }
+
+///|
+test "env file inventories distinguish absent, empty and explicitly unset" {
+  let before =
+    #|{"services":{"api":{"env_file":"default.env"}}}
+  let after =
+    #|{"services":{"api":{"env_file":["default.env",{"path":"optional.env","required":false,"format":"raw"},{"path":"overrides.env"}]}}}
+  let policy =
+    #|{"targets":{"prod":{"host":{},"files":{"default.env":{"DB":"nonempty"},"optional.env":null,"overrides.env":{"DB":"unset"}}}},"required":{"api":["DB"]}}
+  let findings = @audit.audit(before, after, policy).introduced()
+  assert_eq(findings.length(), 1)
+  assert_eq(findings[0].code, "missing-container-binding")
+  assert_eq(findings[0].pointer, "/services/api/env_file/2")
+  let required = after.replace_all(
+    old="\"required\":false",
+    new="\"required\":true",
+  )
+  let required_findings = @audit.audit(before, required, policy).introduced()
+  assert_eq(required_findings.length(), 2)
+  assert_eq(required_findings[0].code, "missing-required-env-file")
+  assert_eq(required_findings[0].source_key, "optional.env")
+  let unknown = policy.replace_all(old="\"optional.env\":null,", new="")
+  try @audit.audit(before, after, unknown) catch {
+    @audit.InputError(_, _) => ()
+  } noraise {
+    _ => fail("optional env file without inventory was classified as absent")
+  }
+}

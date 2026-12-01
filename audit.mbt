@@ -71,14 +71,21 @@ priv struct Assignment {
 
 ///|
 priv struct Service {
-  files : Array[(String, String)]
+  files : Array[EnvFile]
   assignments : Array[Assignment]
+}
+
+///|
+priv struct EnvFile {
+  name : String
+  pointer : String
+  required : Bool
 }
 
 ///|
 priv struct Target {
   host : Map[String, State]
-  files : Map[String, Map[String, State]]
+  files : Map[String, Map[String, State]?]
   services : Array[String]?
 }
 
@@ -171,6 +178,42 @@ fn parse_assignments(
 }
 
 ///|
+fn parse_env_file(value : Json, pointer : String) -> EnvFile raise InputError {
+  let (name, required) = match value {
+    String(name) => (name, true)
+    Object(row) => {
+      guard keys(row)
+        .iter()
+        .all(key => key == "path" || key == "required" || key == "format") &&
+        row.get("path") is Some(String(name)) else {
+        raise InputError(
+          pointer, "expected an env-file path with optional required and format",
+        )
+      }
+      match row.get("format") {
+        None | Some(String("raw")) => ()
+        _ =>
+          raise InputError(
+            pointer + "/format",
+            "only raw format is supported when explicit",
+          )
+      }
+      let required = match row.get("required") {
+        None | Some(True) => true
+        Some(False) => false
+        _ => raise InputError(pointer + "/required", "expected a boolean")
+      }
+      (name, required)
+    }
+    _ => raise InputError(pointer, "expected an env-file path or object")
+  }
+  guard !name.is_empty() && !name.contains("$") else {
+    raise InputError(pointer, "expected a nonempty, literal env-file path")
+  }
+  { name, pointer, required, }
+}
+
+///|
 fn parse_services(
   text : String,
   label : String,
@@ -199,30 +242,16 @@ fn parse_services(
     let env_file = "/services/" + name + "/env_file"
     let files = match service.get("env_file") {
       None => []
-      Some(String(path)) => [(path, env_file)]
+      Some(String(_) as value) => [parse_env_file(value, env_file)]
       Some(Array(files)) =>
         files.mapi((index, file) => {
-          guard file is String(name) else {
-            raise InputError(
-              path + "/env_file",
-              "expected simple env-file paths",
-            )
-          }
-          (name, env_file + "/" + index.to_string())
+          parse_env_file(file, env_file + "/" + index.to_string())
         })
       _ =>
         raise InputError(
           path + "/env_file",
-          "expected a string or array of strings",
+          "expected a path or a list of env-file declarations",
         )
-    }
-    for (file, _) in files {
-      guard !file.is_empty() && !file.contains("$") else {
-        raise InputError(
-          path + "/env_file",
-          "expected a nonempty, literal env-file path",
-        )
-      }
     }
     let assignments = match service.get("environment") {
       None => []
@@ -238,6 +267,7 @@ fn parse_services(
 fn parse_inventory(
   value : Json,
   path : String,
+  allow_unset~ : Bool = false,
 ) -> Map[String, State] raise InputError {
   let row = object(value, path)
   let inventory = Map([])
@@ -248,7 +278,17 @@ fn parse_inventory(
     inventory[key] = match row[key] {
       String("empty") => Empty
       String("nonempty") => Nonempty
-      _ => raise InputError(path + "/" + key, "expected empty or nonempty")
+      String("unset") if allow_unset => Missing
+      _ =>
+        raise InputError(
+          path + "/" + key,
+          "expected " +
+          (if allow_unset {
+            "empty, nonempty or unset"
+          } else {
+            "empty or nonempty"
+          }),
+        )
     }
   }
   inventory
@@ -281,7 +321,17 @@ fn parse_policy(
     let file_rows = object(row["files"], path + "/files")
     let files = Map([])
     for file in keys(file_rows) {
-      files[file] = parse_inventory(file_rows[file], path + "/files")
+      files[file] = match file_rows[file] {
+        Null => None
+        value =>
+          Some(
+            parse_inventory(
+              value,
+              path + "/files/" + pointer_key(file),
+              allow_unset=true,
+            ),
+          )
+      }
     }
     let services = match row.get("services") {
       None => None
@@ -364,16 +414,29 @@ fn check_snapshot(
       }
       let state : Map[String, State] = Map([])
       let origins : Map[String, String] = Map([])
-      for (file, location) in spec.files {
-        guard inventory.files.get(file) is Some(file_inventory) else {
+      for file in spec.files {
+        guard inventory.files.get(file.name) is Some(entry) else {
           raise InputError(
-            location,
+            file.pointer,
             "missing env-file inventory for target " + target,
           )
         }
+        guard entry is Some(file_inventory) else {
+          if file.required {
+            findings.push({
+              target,
+              service,
+              key: "",
+              source_key: file.name,
+              pointer: file.pointer,
+              code: "missing-required-env-file",
+            })
+          }
+          continue
+        }
         for key, value in file_inventory {
           state[key] = value
-          origins[key] = location
+          origins[key] = file.pointer
         }
       }
       for assignment in spec.assignments {
