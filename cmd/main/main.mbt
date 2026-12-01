@@ -5,10 +5,15 @@ async fn read_input(path : String) -> String {
   guard file.kind() == Regular && file.size() <= 4194304L else {
     raise @audit.InputError(path, "expected a regular file of at most 4 MiB")
   }
+  decode_input(file, path)
+}
+
+///|
+async fn[R : @io.Reader] decode_input(reader : R, path : String) -> String {
   let bytes : Array[Byte] = []
-  while file.read_some(max_len=65536) is Some(chunk) {
+  while reader.read_some(max_len=65536) is Some(chunk) {
     guard bytes.length() + chunk.length() <= 4194304 else {
-      raise @audit.InputError(path, "file grew beyond 4 MiB")
+      raise @audit.InputError(path, "input exceeds 4 MiB")
     }
     for byte in chunk {
       bytes.push(byte)
@@ -16,6 +21,15 @@ async fn read_input(path : String) -> String {
   }
   @utf8.decode(Bytes::from_array(bytes)) catch {
     _ => raise @audit.InputError(path, "expected UTF-8 input")
+  }
+}
+
+///|
+async fn read_file_or_stdin(path : String) -> String {
+  if path == "-" {
+    decode_input(@stdio.stdin, "stdin")
+  } else {
+    read_input(path)
   }
 }
 
@@ -32,6 +46,23 @@ let raw_env_usage : String = "       compose-env-audit inventory-raw FILE.env"
 let host_inventory_usage : String = "       compose-env-audit inventory-host NAMES.json"
 
 ///|
+let set_inventory_usage : String = "       compose-env-audit set-inventory POLICY.json TARGET INVENTORY.json|- [--env-file PATH]"
+
+///|
+async fn run_set_inventory(
+  policy : String,
+  target : String,
+  inventory : String,
+  env_file? : String,
+) -> Int32 {
+  let policy = read_input(policy)
+  let inventory = read_file_or_stdin(inventory)
+  let updated = @audit.set_inventory(policy, inventory, target~, env_file?)
+  @stdio.stdout.write(updated + "\n")
+  0
+}
+
+///|
 async fn run_host_inventory(path : String) -> Int32 {
   let inventory = @audit.inventory_from_host(
     read_input(path),
@@ -42,11 +73,14 @@ async fn run_host_inventory(path : String) -> Int32 {
 }
 
 ///|
-let snapshot_usage : String = "       compose-env-audit check COMPOSE.json POLICY.json"
+let snapshot_usage : String = "       compose-env-audit check COMPOSE.json POLICY.json|-"
 
 ///|
 async fn run_check(compose : String, policy : String) -> Int32 {
-  let report = @audit.audit_snapshot(read_input(compose), read_input(policy))
+  let report = @audit.audit_snapshot(
+    read_input(compose),
+    read_file_or_stdin(policy),
+  )
   @stdio.stdout.write(report.to_json().stringify() + "\n")
   if report.passed() {
     0
@@ -150,12 +184,17 @@ async fn main {
         println(explain_usage)
         println(raw_env_usage)
         println(host_inventory_usage)
+        println(set_inventory_usage)
         0
       }
       ["explain", compose, policy, target, service, key] =>
         run_explain(compose, policy, target, service, key)
       ["inventory-raw", path] => run_raw_inventory(path)
       ["inventory-host", path] => run_host_inventory(path)
+      ["set-inventory", policy, target, inventory] =>
+        run_set_inventory(policy, target, inventory)
+      ["set-inventory", policy, target, inventory, "--env-file", path] =>
+        run_set_inventory(policy, target, inventory, env_file=path)
       ["check", compose, policy] => run_check(compose, policy)
       [before, after, policy, .. options] =>
         run_audit(before, after, policy, options)

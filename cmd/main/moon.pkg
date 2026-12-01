@@ -1,6 +1,7 @@
 import {
   "cn-cheems/compose-env-audit" @audit,
   "moonbitlang/async/fs",
+  "moonbitlang/async/io",
   "moonbitlang/async/stdio",
   "moonbitlang/core/env",
   "moonbitlang/core/encoding/utf8",

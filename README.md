@@ -122,6 +122,22 @@ at most 256 code units. The CLI uses the current process environment and its
 platform's name lookup rules. MoonBit callers can use `inventory_from_host`
 with their own lookup function.
 
+### Assemble a policy without editing inventory JSON by hand
+
+In a CI job with `DB_PASSWORD` set, capture the selected variables, replace
+production's host inventory, and check the Nextcloud candidate:
+
+```console
+moon run cmd/main -- inventory-host examples/nextcloud/host-names.json | moon run cmd/main -- set-inventory examples/nextcloud/policy.json production - | moon run cmd/main -- check examples/nextcloud/after.json -
+```
+
+`set-inventory` accepts a fragment file or `-` for standard input. Its output
+is a complete policy and can be saved separately. Host state is replaced as a
+snapshot, so unlisted keys are removed. Pass `--env-file ./path.env` to replace
+only that exact file entry. A JSON `null` file fragment records a known absent
+file. Targets, other inventories, and service requirements are preserved.
+MoonBit callers can use `set_inventory`.
+
 ### Generate an inventory for a raw env file
 
 For a service `env_file` declared with `format: raw`, run:

@@ -18,6 +18,8 @@ pub fn inventory_from_host(String, lookup~ : (String) -> String?) -> @json.Json 
 
 pub fn inventory_from_raw_env(String) -> @json.Json raise InputError
 
+pub fn set_inventory(String, String, target~ : String, env_file? : String) -> String raise InputError
+
 // Errors
 pub(all) suberror InputError {
   InputError(String, String)

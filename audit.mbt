@@ -350,7 +350,13 @@ fn parse_requirements(
 fn parse_policy(
   text : String,
 ) -> (Map[String, Target], Map[String, Array[String]]) raise InputError {
-  let root = object(parse_input(text, "policy"), "policy")
+  parse_policy_object(object(parse_input(text, "policy"), "policy"))
+}
+
+///|
+fn parse_policy_object(
+  root : Map[String, Json],
+) -> (Map[String, Target], Map[String, Array[String]]) raise InputError {
   guard root.length() == 2 &&
     root.contains("targets") &&
     root.contains("required") else {

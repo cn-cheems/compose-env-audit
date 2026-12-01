@@ -67,6 +67,30 @@ async fn main {
       "{\"DB_PASSWORD\":\"nonempty\",\"POSTGRES_HOST\":\"empty\"}" else {
       fail("host inventory did not redact the selected variables on " + target)
     }
+    let assembled = @shell.Cmd(
+      "moon",
+      [
+        "run", "--target", target, "--deny-warn", "cmd/main", "--", "set-inventory",
+        "examples/nextcloud/policy.json", "production", "-",
+      ],
+      stdin=Text(host.stdout()),
+    ).output()
+    guard assembled.exit_code() == 0 &&
+      !assembled.stdout().contains("fixture-only") else {
+      fail("failed to assemble the redacted policy on " + target)
+    }
+    let assembled_check = @shell.Cmd(
+      "moon",
+      [
+        "run", "--target", target, "--deny-warn", "cmd/main", "--", "check", "examples/nextcloud/after.json",
+        "-",
+      ],
+      stdin=Text(assembled.stdout()),
+    ).output()
+    guard assembled_check.exit_code() == 0 &&
+      assembled_check.stdout().contains("\"passed\":true") else {
+      fail("assembled deployment policy did not pass on " + target)
+    }
     for demo in [("policy.json", 1), ("fixed-policy.json", 0)] {
       let (policy, expected) = demo
       let snapshot = @shell.Cmd("moon", [
