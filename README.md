@@ -31,6 +31,21 @@ candidate. In this mode CI should use the exit status as the gate.
 moon run cmd/main -- examples/nextcloud/after.json examples/nextcloud/after.json examples/nextcloud/policy.json --regressions-only
 ```
 
+## Check a deployment without a baseline
+
+Use `check` before a first deployment or when revalidating one release against
+current inventories. The snapshot JSON reports the deployment findings and uses
+exit code 0 for a pass, 1 for findings and 2 for invalid input.
+
+```console
+moon run cmd/main -- check examples/nextcloud/after.json examples/nextcloud/policy.json
+moon run cmd/main -- check examples/nextcloud/after.json examples/nextcloud/fixed-policy.json
+```
+
+The first run identifies missing production bindings. The second passes with
+the corrected inventory. MoonBit callers can use `audit_snapshot` to obtain a
+`SnapshotReport`.
+
 ## Supply your own deployment inventories
 
 Use strict UTF-8 JSON with a Compose `services` object. The audited fields are

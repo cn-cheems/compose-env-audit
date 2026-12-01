@@ -50,6 +50,24 @@ async fn main {
   for target in ["wasm", "native"] {
     check_demo(target, "policy.json", 1, "required-reference")
     check_demo(target, "fixed-policy.json", 0, "\"passed\":true")
+    for demo in [("policy.json", 1), ("fixed-policy.json", 0)] {
+      let (policy, expected) = demo
+      let snapshot = @shell.Cmd("moon", [
+        "run",
+        "--target",
+        target,
+        "--deny-warn",
+        "cmd/main",
+        "--",
+        "check",
+        "examples/nextcloud/after.json",
+        "examples/nextcloud/" + policy,
+      ]).output()
+      guard snapshot.exit_code() == expected &&
+        snapshot.stdout().contains("\"kind\":\"snapshot\"") else {
+        fail("single-snapshot check returned an unexpected result on " + target)
+      }
+    }
     let inventory = @shell.Cmd("moon", [
       "run", "--target", target, "--deny-warn", "cmd/main", "--", "inventory-raw",
       "examples/nextcloud/postgres.raw.env",

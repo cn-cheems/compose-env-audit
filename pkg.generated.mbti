@@ -8,6 +8,8 @@ import {
 // Values
 pub fn audit(String, String, String) -> Report raise InputError
 
+pub fn audit_snapshot(String, String) -> SnapshotReport raise InputError
+
 pub fn audit_transition(String, String, before_policy~ : String, after_policy~ : String) -> Report raise InputError
 
 pub fn explain_binding(String, String, target~ : String, service~ : String, key~ : String) -> BindingTrace raise InputError
@@ -58,6 +60,13 @@ pub fn Report::persisting(Self) -> Array[Finding]
 pub fn Report::resolved(Self) -> Array[Finding]
 pub fn Report::to_delta_json(Self) -> @json.Json
 pub fn Report::to_json(Self) -> @json.Json
+
+pub struct SnapshotReport {
+  // private fields
+}
+pub fn SnapshotReport::findings(Self) -> Array[Finding]
+pub fn SnapshotReport::passed(Self) -> Bool
+pub fn SnapshotReport::to_json(Self) -> @json.Json
 
 // Type aliases
 
