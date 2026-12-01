@@ -50,6 +50,23 @@ async fn main {
   for target in ["wasm", "native"] {
     check_demo(target, "policy.json", 1, "required-reference")
     check_demo(target, "fixed-policy.json", 0, "\"passed\":true")
+    let host = @shell.Cmd(
+      "moon",
+      [
+        "run", "--target", target, "--deny-warn", "cmd/main", "--", "inventory-host",
+        "examples/nextcloud/host-names.json",
+      ],
+      env={
+        "DB_PASSWORD": "fixture-only",
+        "POSTGRES_HOST": "",
+        "UNLISTED": "hidden-fixture",
+      },
+    ).output()
+    guard host.exit_code() == 0 &&
+      host.stdout().trim().to_owned() ==
+      "{\"DB_PASSWORD\":\"nonempty\",\"POSTGRES_HOST\":\"empty\"}" else {
+      fail("host inventory did not redact the selected variables on " + target)
+    }
     for demo in [("policy.json", 1), ("fixed-policy.json", 0)] {
       let (policy, expected) = demo
       let snapshot = @shell.Cmd("moon", [

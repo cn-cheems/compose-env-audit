@@ -29,6 +29,19 @@ let explain_usage : String = "       compose-env-audit explain COMPOSE.json POLI
 let raw_env_usage : String = "       compose-env-audit inventory-raw FILE.env"
 
 ///|
+let host_inventory_usage : String = "       compose-env-audit inventory-host NAMES.json"
+
+///|
+async fn run_host_inventory(path : String) -> Int32 {
+  let inventory = @audit.inventory_from_host(
+    read_input(path),
+    lookup=@env.get_env_var,
+  )
+  @stdio.stdout.write(inventory.stringify() + "\n")
+  0
+}
+
+///|
 let snapshot_usage : String = "       compose-env-audit check COMPOSE.json POLICY.json"
 
 ///|
@@ -136,11 +149,13 @@ async fn main {
         println(snapshot_usage)
         println(explain_usage)
         println(raw_env_usage)
+        println(host_inventory_usage)
         0
       }
       ["explain", compose, policy, target, service, key] =>
         run_explain(compose, policy, target, service, key)
       ["inventory-raw", path] => run_raw_inventory(path)
+      ["inventory-host", path] => run_host_inventory(path)
       ["check", compose, policy] => run_check(compose, policy)
       [before, after, policy, .. options] =>
         run_audit(before, after, policy, options)

@@ -104,6 +104,24 @@ other service fields are outside audit coverage. Interpolation in audited
 assignments supports `$VAR`, braced references, `$$`, and the default, required
 and alternate operators with or without a colon. [Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/)
 
+### Capture a CI job's host inventory
+
+List the requested variable names in a strict JSON array. Run the command in
+the job whose process environment represents a deployment target.
+
+```console
+moon run cmd/main -- inventory-host examples/nextcloud/host-names.json
+```
+
+For example, if the job supplies `DB_PASSWORD` and leaves `POSTGRES_HOST`
+empty, the command emits
+`{"DB_PASSWORD":"nonempty","POSTGRES_HOST":"empty"}`. An unset name is omitted.
+Copy the object into the target's `host` field before running `check` or
+comparing revisions. The input accepts up to 4,096 unique portable names, each
+at most 256 code units. The CLI uses the current process environment and its
+platform's name lookup rules. MoonBit callers can use `inventory_from_host`
+with their own lookup function.
+
 ### Generate an inventory for a raw env file
 
 For a service `env_file` declared with `format: raw`, run:

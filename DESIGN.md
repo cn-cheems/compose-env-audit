@@ -47,6 +47,6 @@ The Nextcloud and PostgreSQL example adapts a public Docker Compose sample to a
 two-target deployment. The demo replays a failing PR and a corrected deployment
 without containers, credentials or network access.
 
-The raw env-file adapter produces redacted inventories for explicit assignments.
-Future work includes additional inventory adapters and provenance for multi-file
-Compose projections.
+Inventory adapters capture availability from explicit raw env-file assignments
+or selected keys in a CI job's environment. Future work includes provenance
+for multi-file Compose projections.
