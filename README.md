@@ -7,6 +7,28 @@ by the change. Policy inventories record names and availability states.
 
 ## Run the example
 
+### Try a native build
+
+From a successful Verify run, download the artifact for your operating system
+and CPU architecture. Unzip the artifact, then run the commands below in the
+extracted preview directory. On Windows replace `./compose-env-audit` with
+`.\compose-env-audit.exe`.
+[Verify builds](https://github.com/cn-cheems/compose-env-audit/actions/workflows/verify.yml)
+
+```console
+tar -xzf compose-env-audit.tar.gz
+./compose-env-audit check examples/nextcloud/after.json examples/nextcloud/fixed-policy.json
+```
+
+Each preview includes the executable, the sample policy and Compose inputs,
+and the Apache-2.0 license. CI runs the packaged executable on its build
+platform before uploading it. Users building locally can run
+`moon run --deny-warn scripts/package.mbtx -- Linux` from the repository root.
+Replace `Linux` with `macOS` or `Windows` for those platforms. The script
+requires the pinned MoonBit toolchain, a native C compiler, and `tar`.
+
+### Run from source
+
 The checked-in Nextcloud and PostgreSQL example adapts Docker's public
 `awesome-compose` sample. It replaces the sample password literal with a
 required host variable. Staging supplies the new key. Production still

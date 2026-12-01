@@ -1,0 +1,84 @@
+----
+import {
+  "moonbitlang/async@0.22.5/fs",
+  "moonbitlang/async@0.22.5/shell",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+async fn copy_file(source : String, destination : String) -> Unit {
+  @fs.write_file(destination, @fs.read_file(source))
+}
+
+///|
+async fn smoke_preview(executable : String, folder : String) -> Unit {
+  for
+    example in [
+      ("policy.json", 1, "required-reference"),
+      ("fixed-policy.json", 0, "\"passed\":true"),
+      ("after.json", 2, ""),
+    ] {
+    let (policy, expected, marker) = example
+    let output = @shell.Cmd(executable, [
+      "check",
+      folder + "/examples/nextcloud/after.json",
+      folder + "/examples/nextcloud/" + policy,
+    ]).output()
+    guard output.exit_code() == expected else {
+      fail(
+        "preview returned an unexpected status for " +
+        policy +
+        ": " +
+        output.stderr(),
+      )
+    }
+    if expected == 2 {
+      guard output.stdout().is_empty() &&
+        output.stderr().contains("Invalid input") else {
+        fail("preview did not report invalid input on stderr")
+      }
+    } else {
+      guard output.stdout().contains(marker) else {
+        fail("preview returned an unexpected report for " + policy)
+      }
+    }
+  }
+}
+
+///|
+async fn main {
+  let windows = match @env.args()[1:] {
+    ["Windows"] => true
+    ["Linux"] | ["macOS"] => false
+    _ => fail("expected runner OS: Windows, Linux or macOS")
+  }
+  @shell.Cmd("moon", [
+    "build", "--release", "--target", "native", "--deny-warn", "cmd/main",
+  ]).run()
+  let build = "_build/native/release/build/cmd/main/main.exe"
+  let folder = "_build/preview/bundle"
+  let name = if windows { "compose-env-audit.exe" } else { "compose-env-audit" }
+  let executable = "./" + folder + "/" + name
+  @fs.mkdir(folder + "/examples/nextcloud", recursive=true, allow_exist=true)
+  copy_file(build, executable)
+  if !windows {
+    @fs.chmod(executable, 0o755)
+  }
+  let files = [
+    "LICENSE", "README.md", "examples/nextcloud/before.json", "examples/nextcloud/after.json",
+    "examples/nextcloud/policy.json", "examples/nextcloud/fixed-policy.json",
+  ]
+  let archive = "_build/preview/compose-env-audit.tar.gz"
+  let archive_args = ["-czf", archive, "-C", folder, name]
+  for file in files {
+    copy_file(file, folder + "/" + file)
+    archive_args.push(file)
+  }
+  @shell.Cmd("tar", archive_args).run()
+  let extracted = "_build/preview/smoke"
+  @fs.mkdir(extracted, recursive=true, allow_exist=true)
+  @shell.Cmd("tar", ["-xzf", archive, "-C", extracted]).run()
+  smoke_preview("./" + extracted + "/" + name, extracted)
+  println("Verified native preview: " + archive)
+}

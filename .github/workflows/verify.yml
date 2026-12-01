@@ -29,3 +29,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: moon update
       - run: moon run --deny-warn scripts/verify.mbtx
+      - run: moon fmt --check scripts/package.mbtx
+      - name: Build and smoke-test the native preview
+        run: moon run --deny-warn scripts/package.mbtx -- ${{ runner.os }}
+      - name: Upload the native preview
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: compose-env-audit-${{ runner.os }}-${{ runner.arch }}
+          path: _build/preview/compose-env-audit.tar.gz
+          if-no-files-found: error
+          compression-level: 0
