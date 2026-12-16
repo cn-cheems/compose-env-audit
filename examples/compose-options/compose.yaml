@@ -1,0 +1,44 @@
+services:
+  app:
+    image: nextcloud:31-apache
+    depends_on: [db]
+    env_file: ./legacy-not-installed.env
+    environment:
+      POSTGRES_HOST: db
+      NEXTCLOUD_TRUSTED_DOMAINS: localhost
+      REDIS_HOST: old-cache
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: local-demo-only
+  maintenance:
+    image: nextcloud:31-apache
+    profiles: [ops]
+    depends_on:
+      app: {condition: service_started}
+      backup-store: {condition: service_started}
+      optional-cache: {condition: service_started, required: false}
+    environment:
+      POSTGRES_HOST: db
+      NEXTCLOUD_TRUSTED_DOMAINS: localhost
+  backup-store:
+    image: alpine:3.22
+    profiles: [ops]
+    environment:
+      BACKUP_DIR: /backups
+  diagnostics:
+    image: alpine:3.22
+    profiles: [ops]
+    environment:
+      STATUS_ENDPOINT: ''
+  optional-cache:
+    image: redis:7-alpine
+    profiles: [cache]
+    environment:
+      REDIS_PORT: '6379'
+  metrics:
+    image: prom/prometheus:v3.4.1
+    profiles: [metrics]
+    env_file: ./metrics-not-installed.env
+    environment:
+      LEGACY_BINDING: enabled

@@ -12,11 +12,21 @@ pub fn audit_snapshot(String, String) -> SnapshotReport raise InputError
 
 pub fn audit_transition(String, String, before_policy~ : String, after_policy~ : String) -> Report raise InputError
 
+pub fn audit_yaml_transition(YamlProject, YamlProject, before_policy~ : String, after_policy~ : String) -> Report raise InputError
+
 pub fn explain_binding(String, String, target~ : String, service~ : String, key~ : String) -> BindingTrace raise InputError
+
+pub fn inventory_from_env_file(String, scope? : String, previous? : String) -> @json.Json raise InputError
 
 pub fn inventory_from_host(String, lookup~ : (String) -> String?) -> @json.Json raise InputError
 
 pub fn inventory_from_raw_env(String) -> @json.Json raise InputError
+
+pub fn load_compose_yaml(Array[ComposeSource]) -> YamlProject raise InputError
+
+pub fn plan_inventory(String) -> InventoryPlan raise InputError
+
+pub fn review_yaml_policy(YamlProject, YamlProject, before_policy~ : String, after_policy~ : String) -> YamlPolicyReview raise InputError
 
 pub fn set_inventory(String, String, target~ : String, env_file? : String) -> String raise InputError
 
@@ -45,6 +55,11 @@ pub fn BindingTrace::findings(Self) -> Array[Finding]
 pub fn BindingTrace::steps(Self) -> Array[BindingStep]
 pub fn BindingTrace::to_json(Self) -> @json.Json
 
+pub(all) struct ComposeSource {
+  file : String
+  text : String
+}
+
 pub struct Finding {
   target : String
   service : String
@@ -53,6 +68,12 @@ pub struct Finding {
   pointer : String
   code : String
 }
+
+pub struct InventoryPlan {
+  // private fields
+}
+pub fn InventoryPlan::host_names_json(Self) -> @json.Json
+pub fn InventoryPlan::to_json(Self) -> @json.Json
 
 pub struct Report {
   // private fields
@@ -71,6 +92,35 @@ pub struct SnapshotReport {
 pub fn SnapshotReport::findings(Self) -> Array[Finding]
 pub fn SnapshotReport::passed(Self) -> Bool
 pub fn SnapshotReport::to_json(Self) -> @json.Json
+
+pub struct SourceLocation {
+  file : String
+  line : Int32
+  column : Int32
+}
+
+pub struct YamlBindingTrace {
+  binding : BindingTrace
+  // private fields
+}
+pub fn YamlBindingTrace::to_json(Self) -> @json.Json
+
+pub struct YamlPolicyReview {
+  // private fields
+}
+pub fn YamlPolicyReview::passed(Self) -> Bool
+pub fn YamlPolicyReview::to_json(Self) -> @json.Json
+
+pub struct YamlProject {
+  // private fields
+}
+pub fn YamlProject::assemble_policy(Self, String, target~ : String, files~ : Map[String, String?], lookup~ : (String) -> String?) -> String raise InputError
+pub fn YamlProject::check(Self, String) -> SnapshotReport raise InputError
+pub fn YamlProject::env_file_paths(Self, String, target~ : String) -> Array[String] raise InputError
+pub fn YamlProject::explain_binding(Self, String, target~ : String, service~ : String, key~ : String) -> YamlBindingTrace raise InputError
+pub fn YamlProject::findings_json(Self, Array[Finding]) -> @json.Json
+pub fn YamlProject::inventory_plan(Self) -> InventoryPlan raise InputError
+pub fn YamlProject::location(Self, String) -> SourceLocation?
 
 // Type aliases
 

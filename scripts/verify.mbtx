@@ -1,5 +1,6 @@
 ----
 import {
+  "moonbitlang/async@0.22.5/fs",
   "moonbitlang/async@0.22.5/shell",
 }
 ----
@@ -36,18 +37,366 @@ async fn check_demo(
 }
 
 ///|
+async fn verify_yaml_workflow(target : String) -> Unit {
+  let prefix = ["run", "--target", target, "--deny-warn", "cmd/main", "--"]
+  let base = "examples/nextcloud/compose.yaml"
+  let over = "examples/nextcloud/compose.production.yaml"
+  let policy = "examples/nextcloud/yaml-policy.json"
+  let trace = @shell.Cmd(
+    "moon",
+    prefix +
+    [
+      "explain-yaml", policy, "production", "db", "POSTGRES_PASSWORD", base, over,
+    ],
+  ).output()
+  guard trace.exit_code() == 0 &&
+    trace.stdout().contains("\"kind\":\"yaml-binding-trace\"") &&
+    trace
+    .stdout()
+    .contains(
+      "\"file\":\"" + over + "\",\"line\":4,\"column\":7},\"effective\":true",
+    ) &&
+    trace
+    .stdout()
+    .contains(
+      "\"name\":\"ROTATED_DB_PASSWORD\",\"operator\":\"-\",\"input_state\":\"missing\",\"branch\":\"default\",\"depth\":1",
+    ) &&
+    !trace.stdout().contains("provide DB_PASSWORD") else {
+    fail(
+      "YAML binding explanation did not identify the active fallback on " +
+      target,
+    )
+  }
+  let delta = @shell.Cmd(
+    "moon",
+    prefix +
+    ["diff-yaml", policy, policy, "--before", base, "--after", base, over],
+  ).output()
+  guard delta.exit_code() == 1 &&
+    delta.stdout().contains("\"target\":\"production\"") &&
+    delta.stdout().contains("\"file\":\"" + over + "\",\"line\":4,") &&
+    !delta.stdout().contains("\"target\":\"staging\"") else {
+    fail("YAML override regression was not located on " + target)
+  }
+  let repaired = @shell.Cmd(
+    "moon",
+    prefix +
+    ["diff-yaml", policy, policy, "--before", base, over, "--after", base],
+  ).output()
+  guard repaired.exit_code() == 0 &&
+    repaired.stdout().contains("\"resolved\":[{\"target\":\"production\"") else {
+    fail("YAML override repair was not reported on " + target)
+  }
+  let names = @shell.Cmd("moon", prefix + ["plan", "--host-names", base, over]).output()
+  guard names.exit_code() == 0 &&
+    names.stdout().trim().to_owned() ==
+    "[\"DB_PASSWORD\",\"ROTATED_DB_PASSWORD\"]" else {
+    fail("YAML inventory planning returned unexpected names on " + target)
+  }
+  let inventory = @shell.Cmd(
+    "moon",
+    prefix + ["inventory-host", "-"],
+    stdin=Text(names.stdout()),
+    env={
+      "DB_PASSWORD": "first-fixture",
+      "ROTATED_DB_PASSWORD": "second-fixture",
+    },
+  ).output()
+  guard inventory.exit_code() == 0 &&
+    inventory.stdout().trim().to_owned() ==
+    "{\"DB_PASSWORD\":\"nonempty\",\"ROTATED_DB_PASSWORD\":\"nonempty\"}" else {
+    fail("YAML inventory plan could not feed host capture on " + target)
+  }
+  let composed = @shell.Cmd(
+    "moon",
+    prefix + ["set-inventory", policy, "production", "-"],
+    stdin=Text(inventory.stdout()),
+  ).output()
+  guard composed.exit_code() == 0 else {
+    fail("failed to apply captured inventory on " + target)
+  }
+  let verified = @shell.Cmd(
+    "moon",
+    prefix + ["check-yaml", "-", base, over],
+    stdin=Text(composed.stdout()),
+  ).output()
+  guard verified.exit_code() == 0 &&
+    verified.stdout().contains("\"passed\":true") else {
+    fail(
+      "YAML audit did not pass with the captured host inventory on " + target,
+    )
+  }
+}
+
+///|
+async fn verify_pr_audit() -> Unit {
+  let scratch = @fs.tmpdir(prefix="compose-audit-summary-")
+  defer @fs.rmdir(scratch)
+  let summary = scratch + "/summary.md"
+  @fs.write_file(summary, "")
+  defer @fs.remove(summary)
+  let base = "examples/nextcloud/compose.yaml"
+  let over = "examples/nextcloud/compose.production.yaml"
+  let policy = "examples/nextcloud/yaml-policy.json"
+  let prefix = [
+    "run", "--deny-warn", "scripts/pr-audit.mbtx", "--", policy, policy,
+  ]
+  for
+    scenario in [
+      (["--before", base, "--after", base, over], 1, "## Introduced (1)"),
+      (["--before", base, over, "--after", base, over], 0, "## Introduced (0)"),
+      (["--before", base, over, "--after", base], 0, "## Resolved (1)"),
+      (["--before", base, "--after", policy], 2, "Audit could not run"),
+    ] {
+    let (args, expected, marker) = scenario
+    @fs.write_file(summary, "")
+    let result = @shell.Cmd("moon", prefix + args, env={
+      "GITHUB_STEP_SUMMARY": summary,
+    }).output()
+    let body = @fs.read_file(summary).text()
+    guard result.exit_code() == expected && body.contains(marker) else {
+      fail("PR audit summary or exit status did not match: " + marker)
+    }
+  }
+  @fs.write_file(summary, "")
+  let relaxed = @shell.Cmd(
+    "moon",
+    [
+      "run", "--deny-warn", "scripts/pr-audit.mbtx", "--", policy, "examples/nextcloud/yaml-policy-relaxed.json",
+      "--before", base, over, "--after", base, over,
+    ],
+    env={ "GITHUB_STEP_SUMMARY": summary },
+  ).output()
+  let review = @fs.read_file(summary).text()
+  guard relaxed.exit_code() == 1 &&
+    review.contains("## Policy removals (1)") &&
+    review.contains("required-key-removed") &&
+    review.contains("## Not verified as resolved (1)") &&
+    review.contains("## Resolved (0)") else {
+    fail("PR gate did not distinguish a policy removal from a repaired binding")
+  }
+}
+
+///|
+async fn verify_default_env_workflow(target : String) -> Unit {
+  let prefix = ["run", "--target", target, "--deny-warn", "cmd/main", "--"]
+  let sample = "examples/env-file/"
+  let fragment = @shell.Cmd(
+    "moon",
+    prefix +
+    [
+      "inventory-env",
+      sample + "override.env",
+      "--scope",
+      sample + "scope.json",
+      "--previous",
+      sample + "previous.json",
+    ],
+  ).output()
+  guard fragment.exit_code() == 0 &&
+    fragment.stdout().contains("\"BARE_ABSENT_FIXTURE\":\"unset\"") &&
+    fragment.stdout().contains("\"FROM_PRIOR\":\"nonempty\"") else {
+    fail("default env-file inventory failed on " + target)
+  }
+  let updated = @shell.Cmd(
+    "moon",
+    prefix +
+    [
+      "set-inventory",
+      sample + "policy.json",
+      "production",
+      "-",
+      "--env-file",
+      "./override.env",
+    ],
+    stdin=Text(fragment.stdout()),
+  ).output()
+  guard updated.exit_code() == 0 else {
+    fail("default env-file inventory could not update the policy on " + target)
+  }
+  let checked = @shell.Cmd(
+    "moon",
+    prefix + ["check-yaml", "-", sample + "compose.yaml"],
+    stdin=Text(updated.stdout()),
+  ).output()
+  guard checked.exit_code() == 0 && checked.stdout().contains("\"passed\":true") else {
+    fail("default env-file deployment check failed on " + target)
+  }
+  let paths = [sample + "compose.yaml", sample + "deploy/production.yaml"]
+  let assembled = @shell.Cmd(
+    "moon",
+    prefix + ["assemble-yaml", sample + "policy.json", "production"] + paths,
+    env={ "AUDIT_FIXTURE_DEPLOYMENT": "synthetic-value" },
+  ).output()
+  guard assembled.exit_code() == 0 &&
+    assembled.stdout().contains("\"AUDIT_FIXTURE_DEPLOYMENT\":\"nonempty\"") &&
+    assembled.stdout().contains("\"PRODUCTION_BINDING\":\"nonempty\"") &&
+    assembled.stdout().contains("\"./not-provisioned.env\":null") &&
+    !assembled.stdout().contains("synthetic-value") else {
+    fail("assembled inventory differs on " + target)
+  }
+  let audited = @shell.Cmd(
+    "moon",
+    prefix + ["check-yaml", "-"] + paths,
+    stdin=Text(assembled.stdout()),
+  ).output()
+  guard audited.exit_code() == 0 && audited.stdout().contains("\"passed\":true") else {
+    fail("assembled policy did not pass the audit on " + target)
+  }
+  let explained = @shell.Cmd(
+    "moon",
+    prefix +
+    ["explain-yaml", "-", "production", "app", "PRODUCTION_BINDING"] +
+    paths,
+    stdin=Text(assembled.stdout()),
+  ).output()
+  guard explained.exit_code() == 0 &&
+    explained
+    .stdout()
+    .contains("\"source\":\"./production.env\",\"state\":\"nonempty\"") &&
+    explained.stdout().contains("\"path\":\"./not-provisioned.env\"") &&
+    explained.stdout().contains("\"required\":false,\"present\":false") else {
+    fail(
+      "YAML binding explanation did not locate the assembled env files on " +
+      target,
+    )
+  }
+}
+
+///|
+async fn verify_compose_options_workflow(target : String) -> Unit {
+  let sample = "examples/compose-options/"
+  let layers = [sample + "compose.yaml", sample + "compose.production.yaml"]
+  let prefix = ["run", "--target", target, "--deny-warn", "cmd/main", "--"]
+  let assembled = @shell.Cmd(
+    "moon",
+    prefix + ["assemble-yaml", sample + "policy.json", "maintenance"] + layers,
+  ).output()
+  guard assembled.exit_code() == 0 &&
+    assembled
+    .stdout()
+    .contains(
+      "\"./production.env\":{\"NEXTCLOUD_TRUSTED_DOMAINS\":\"nonempty\"}",
+    ) &&
+    !assembled.stdout().contains("cloud.example.test") else {
+    fail("profile inventory assembly differed on " + target)
+  }
+  let trace = @shell.Cmd(
+    "moon",
+    prefix +
+    ["explain-yaml", "-", "maintenance", "app", "NEXTCLOUD_TRUSTED_DOMAINS"] +
+    layers,
+    stdin=Text(assembled.stdout()),
+  ).output()
+  guard trace.exit_code() == 0 &&
+    trace
+    .stdout()
+    .contains("\"source\":\"./production.env\",\"state\":\"nonempty\"") &&
+    !trace.stdout().contains("legacy-not-installed.env") else {
+    fail("profile dependency trace differed on " + target)
+  }
+  let excluded = @shell.Cmd(
+    "moon",
+    prefix +
+    ["explain-yaml", "-", "maintenance", "diagnostics", "STATUS_ENDPOINT"] +
+    layers,
+    stdin=Text(assembled.stdout()),
+  ).output()
+  guard excluded.exit_code() == 2 &&
+    excluded
+    .stderr()
+    .contains("outside the target's selected services and dependencies") else {
+    fail("profile peer escaped the explicit dependency scope on " + target)
+  }
+}
+
+///|
+async fn verify_document_boundaries(target : String) -> Unit {
+  let scratch = @fs.tmpdir(prefix="compose-audit-boundaries-")
+  defer @fs.rmdir(scratch)
+  let policy = scratch + "/policy.json"
+  let blank = "{\"targets\":{\"prod\":{\"host\":{},\"files\":{}}},\"required\":{}}"
+  @fs.write_file(policy, blank)
+  defer @fs.remove(policy)
+  let prefix = ["run", "--target", target, "--deny-warn", "cmd/main", "--"]
+  let compose = "examples/nextcloud/before.json"
+  // Each item contains a 240-character name, quotes, a colon and a state.
+  let body = StringBuilder()
+  for i in 0..<4127 {
+    let suffix = i.to_string()
+    body.write_string(
+      "\"K" + "a".repeat(239 - suffix.length()) + suffix + "\":\"nonempty\",",
+    )
+  }
+  let entries = body.to_string()
+  for n in [1048575, 1048576, 1048577] {
+    let remaining = n - blank.length() - entries.length()
+    let fragment = "{" +
+      entries +
+      "\"K" +
+      "a".repeat(remaining - 14) +
+      "\":\"nonempty\"}"
+    let generated = @shell.Cmd(
+      "moon",
+      prefix + ["set-inventory", policy, "prod", "-"],
+      stdin=Text(fragment),
+    ).output()
+    if n > 1048576 {
+      guard generated.exit_code() == 2 &&
+        generated.stdout().is_empty() &&
+        generated.stderr().contains("updated policy exceeds") else {
+        fail("oversized policy was emitted on " + target)
+      }
+      continue
+    }
+    guard generated.exit_code() == 0 &&
+      generated.stdout().length() <= 1048576 &&
+      generated.stdout().trim().length() == n else {
+      fail("policy boundary serialization failed on " + target)
+    }
+    let read = @shell.Cmd(
+      "moon",
+      prefix + ["check", compose, "-"],
+      stdin=Text(generated.stdout()),
+    ).output()
+    guard read.exit_code() == 0 && read.stdout().contains("\"passed\":true") else {
+      fail("policy failed unmodified CLI round trip on " + target)
+    }
+  }
+  let raw = scratch + "/large.env"
+  @fs.write_file(
+    raw,
+    Array::makei(56000, i => "K" + i.to_string() + "=x\n").join(""),
+  )
+  defer @fs.remove(raw)
+  let rejected = @shell.Cmd("moon", prefix + ["inventory-raw", raw]).output()
+  guard rejected.exit_code() == 2 &&
+    rejected.stdout().is_empty() &&
+    rejected.stderr().contains("generated inventory exceeds") else {
+    fail("oversized inventory was emitted on " + target)
+  }
+}
+
+///|
 async fn main {
   @shell.Cmd("moon", ["fmt", "--check"]).run()
   @shell.Cmd("moon", ["fmt", "--check", "scripts/verify.mbtx"]).run()
+  @shell.Cmd("moon", ["fmt", "--check", "scripts/pr-audit.mbtx"]).run()
+  @shell.Cmd("moon", ["fmt", "--check", "scripts/verify-compose.mbtx"]).run()
   @shell.Cmd("moon", ["info", "--target", "all"]).run()
   @shell.Cmd("git", [
     "diff", "--exit-code", "--", "pkg.generated.mbti", "cmd/main/pkg.generated.mbti",
   ]).run()
   @shell.Cmd("moon", ["check", "--target", "all", "--deny-warn"]).run()
+  verify_pr_audit()
   for target in ["wasm", "wasm-gc", "js", "native"] {
     @shell.Cmd("moon", ["test", "--target", target, "--deny-warn"]).run()
   }
   for target in ["wasm", "native"] {
+    verify_yaml_workflow(target)
+    verify_default_env_workflow(target)
+    verify_compose_options_workflow(target)
+    verify_document_boundaries(target)
     check_demo(target, "policy.json", 1, "required-reference")
     check_demo(target, "fixed-policy.json", 0, "\"passed\":true")
     let host = @shell.Cmd(

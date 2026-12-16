@@ -49,15 +49,20 @@ pub fn Report::resolved(self : Report) -> Array[Finding] {
 }
 
 ///|
-fn finding_json(f : Finding) -> Json {
-  Json::object({
+fn finding_fields(f : Finding) -> Map[String, Json] {
+  {
     "target": Json::string(f.target),
     "service": Json::string(f.service),
     "key": Json::string(f.key),
     "source_key": Json::string(f.source_key),
     "pointer": Json::string(f.pointer),
     "code": Json::string(f.code),
-  })
+  }
+}
+
+///|
+fn finding_json(f : Finding) -> Json {
+  Json::object(finding_fields(f))
 }
 
 ///|
@@ -93,6 +98,7 @@ priv struct Assignment {
   key : String
   pointer : String
   binding : Binding
+  mut retained : Bool
 }
 
 ///|
@@ -106,6 +112,7 @@ priv struct EnvFile {
   name : String
   pointer : String
   required : Bool
+  raw : Bool
 }
 
 ///|
@@ -113,17 +120,56 @@ priv struct Target {
   host : Map[String, State]
   files : Map[String, Map[String, State]?]
   services : Array[String]?
+  profiles : Array[String]
   required : Map[String, Array[String]]
 }
 
 ///|
+const JsonLimit = 1048576
+
+///|
 fn parse_input(text : String, label : String) -> Json raise InputError {
-  guard text.length() <= 1048576 else {
+  guard text.length() <= JsonLimit else {
     raise InputError(label, "document exceeds 1048576 code units")
   }
-  @json.parse(text, max_nesting_depth=48, reject_duplicate_keys=true) catch {
+  // Newer core versions switch parsers at their recursion threshold. Bound
+  // the actual container depth before parsing, including ignored metadata.
+  let mut depth = 0
+  let mut quoted = false
+  let mut escaped = false
+  for ch in text {
+    if escaped {
+      escaped = false
+    } else if quoted && ch == '\\' {
+      escaped = true
+    } else if ch == '"' {
+      quoted = !quoted
+    } else if !quoted {
+      match ch {
+        '{' | '[' => {
+          depth += 1
+          guard depth <= 48 else {
+            raise InputError(label, "JSON nesting exceeds 48 levels")
+          }
+        }
+        '}' | ']' => depth -= 1
+        _ => ()
+      }
+    }
+  }
+  @json.parse(text, reject_duplicate_keys=true) catch {
     _ => raise InputError(label, "expected strict JSON with unique keys")
   }
+}
+
+///|
+fn checked_inventory(value : Json, label : String) -> Json raise InputError {
+  guard value.stringify().length() <= JsonLimit else {
+    raise InputError(
+      label, "generated inventory exceeds 1048576 code units, reduce the number or length of keys",
+    )
+  }
+  value
 }
 
 ///|
@@ -177,10 +223,10 @@ fn parse_assignments(
     let binding = match value {
       Null => Inherit
       String(text) => Interpolate(parse_parts(text, pointer))
-      Number(_) => Interpolate([Literal])
-      _ => raise InputError(pointer, "expected string, number or null")
+      Number(_) | True | False => Interpolate([Literal])
+      _ => raise InputError(pointer, "expected string, number, boolean or null")
     }
-    rows.push({ key, pointer, binding, })
+    rows.push({ key, pointer, binding, retained: true, })
   }
   match value {
     Object(map) =>
@@ -206,8 +252,8 @@ fn parse_assignments(
 
 ///|
 fn parse_env_file(value : Json, pointer : String) -> EnvFile raise InputError {
-  let (name, required) = match value {
-    String(name) => (name, true)
+  let (name, required, raw) = match value {
+    String(name) => (name, true, false)
     Object(row) => {
       guard keys(row)
         .iter()
@@ -217,8 +263,9 @@ fn parse_env_file(value : Json, pointer : String) -> EnvFile raise InputError {
           pointer, "expected an env-file path with optional required and format",
         )
       }
-      match row.get("format") {
-        None | Some(String("raw")) => ()
+      let raw = match row.get("format") {
+        None => false
+        Some(String("raw")) => true
         _ =>
           raise InputError(
             pointer + "/format",
@@ -230,14 +277,14 @@ fn parse_env_file(value : Json, pointer : String) -> EnvFile raise InputError {
         Some(False) => false
         _ => raise InputError(pointer + "/required", "expected a boolean")
       }
-      (name, required)
+      (name, required, raw)
     }
     _ => raise InputError(pointer, "expected an env-file path or object")
   }
   guard !name.is_empty() && !name.contains("$") else {
     raise InputError(pointer, "expected a nonempty, literal env-file path")
   }
-  { name, pointer, required, }
+  { name, pointer, required, raw, }
 }
 
 ///|
@@ -349,13 +396,15 @@ fn parse_requirements(
 ///|
 fn parse_policy(
   text : String,
+  yaml~ : Bool = false,
 ) -> (Map[String, Target], Map[String, Array[String]]) raise InputError {
-  parse_policy_object(object(parse_input(text, "policy"), "policy"))
+  parse_policy_object(object(parse_input(text, "policy"), "policy"), yaml~)
 }
 
 ///|
 fn parse_policy_object(
   root : Map[String, Json],
+  yaml~ : Bool = false,
 ) -> (Map[String, Target], Map[String, Array[String]]) raise InputError {
   guard root.length() == 2 &&
     root.contains("targets") &&
@@ -379,10 +428,16 @@ fn parse_policy_object(
         key == "host" ||
         key == "files" ||
         key == "services" ||
-        key == "required"
+        key == "required" ||
+        (yaml && key == "profiles")
       }) else {
       raise InputError(
-        path, "expected host, files, optional services and optional required",
+        path,
+        if yaml {
+          "expected host, files, optional services, profiles and required"
+        } else {
+          "expected host, files, optional services and optional required"
+        },
       )
     }
     let file_rows = object(row["files"], path + "/files")
@@ -426,7 +481,7 @@ fn parse_policy_object(
       None => Map([])
       Some(value) => parse_requirements(value, path + "/required")
     }
-    if services is Some(selected) {
+    if !yaml && services is Some(selected) {
       for service in keys(required) {
         guard selected.contains(service) else {
           raise InputError(
@@ -440,6 +495,7 @@ fn parse_policy_object(
       host: parse_inventory(row["host"], path + "/host"),
       files,
       services,
+      profiles: parse_policy_profiles(row.get("profiles"), path + "/profiles"),
       required,
     }
   }
@@ -473,14 +529,31 @@ fn check_snapshot(
   services : Map[String, Service],
   targets : Map[String, Target],
   required : Map[String, Array[String]],
+  select? : (String, Target) -> Array[String] raise InputError,
 ) -> Array[Finding] raise InputError {
   let findings = []
   for target in keys(targets) {
     let inventory = targets[target]
     let required = merge_requirements(required, inventory.required)
-    let selected = match inventory.services {
-      Some(names) => names
-      None => keys(services)
+    let selected = match select {
+      Some(select) => select(target, inventory)
+      None => inventory.services.unwrap_or(keys(services))
+    }
+    // Compose interpolates the complete YAML model before profile selection.
+    if select is Some(_) {
+      let active = Map::from_array(selected.map(name => (name, true)))
+      for name in keys(services) {
+        if !active.contains(name) {
+          let _ = resolve_bindings(
+            services[name],
+            inventory,
+            target,
+            name,
+            findings,
+            required_only=true,
+          )
+        }
+      }
     }
     for service in selected {
       let root = "/services/" + service
@@ -588,28 +661,30 @@ pub fn audit_transition(
 }
 
 ///|
+fn finding_identity(finding : Finding) -> String {
+  // A list item's position can change without changing the unmet requirement.
+  Json::array([
+    Json::string(finding.target),
+    Json::string(finding.service),
+    Json::string(finding.key),
+    Json::string(finding.source_key),
+    Json::string(finding.code),
+  ]).stringify()
+}
+
+///|
 fn compare_snapshots(
   previous : Array[Finding],
   candidate : Array[Finding],
 ) -> Report {
-  fn identity(finding : Finding) -> String {
-    // A list item's position can change without changing the unmet requirement.
-    Json::array([
-      Json::string(finding.target),
-      Json::string(finding.service),
-      Json::string(finding.key),
-      Json::string(finding.source_key),
-      Json::string(finding.code),
-    ]).stringify()
-  }
   let known = Map::from_array(
-    previous.map(finding => (identity(finding), true)),
+    previous.map(finding => (finding_identity(finding), true)),
   )
   let active : Map[String, Bool] = Map([])
   let introduced = []
   let persisting = []
   for finding in candidate {
-    let key = identity(finding)
+    let key = finding_identity(finding)
     active[key] = true
     if known.contains(key) {
       persisting.push(finding)
@@ -617,6 +692,8 @@ fn compare_snapshots(
       introduced.push(finding)
     }
   }
-  let resolved = previous.filter(finding => !active.contains(identity(finding)))
+  let resolved = previous.filter(finding => {
+    !active.contains(finding_identity(finding))
+  })
   { candidate, introduced, persisting, resolved, }
 }

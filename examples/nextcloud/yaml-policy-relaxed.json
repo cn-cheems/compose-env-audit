@@ -1,0 +1,11 @@
+{
+  "targets": {
+    "production": {"host": {"DB_PASSWORD": "nonempty"}, "files": {}},
+    "staging": {
+      "host": {"DB_PASSWORD": "nonempty", "ROTATED_DB_PASSWORD": "nonempty"},
+      "files": {},
+      "required": {"db": ["POSTGRES_PASSWORD"]}
+    }
+  },
+  "required": {"nc": ["POSTGRES_PASSWORD"]}
+}

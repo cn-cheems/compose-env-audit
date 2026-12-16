@@ -1,0 +1,12 @@
+{
+  "targets": {
+    "production": {
+      "host": {},
+      "files": {
+        "./base.env": {"DOTENV_PRIOR_FIXTURE": "nonempty"},
+        "./override.env": {}
+      }
+    }
+  },
+  "required": {"app": ["FROM_PRIOR", "FROM_SERVICE"]}
+}

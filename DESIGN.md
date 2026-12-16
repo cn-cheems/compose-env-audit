@@ -33,9 +33,15 @@ a key is empty or nonempty. An absent key means missing. File inventories
 represent effective keys after upstream env-file parsing. The auditor handles
 no secret values from those inventories.
 
-The v0.1 input is Compose-shaped JSON. The policy can select an effective service
-set and add container requirements for each target. Raw YAML, include, extends and profiles are outside this
-profile. Image defaults, command strings,
+The inputs are Compose-shaped JSON and an ordered stack of Compose YAML within
+the documented audit profile. YAML findings carry declaration locations and
+keep earlier interpolations visible through overrides and resets. Removed
+bindings do not participate in container value precedence. Required references
+can still fail during expansion of unused operands and unselected services.
+Those checks run independently of the selected container's value. Environment reset
+can therefore reveal an env-file binding. A target selects services using
+profiles, explicit roots and reachable `depends_on` edges. Audit, assembly
+and binding explanations use the same selection. Image defaults, command strings,
 build arguments and unrelated Compose fields are outside the audit. Required
 container keys are stated in the policy. The report covers only these inputs.
 Invalid syntax, ambiguous duplicate declarations, missing env-file inventories,
@@ -47,6 +53,21 @@ The Nextcloud and PostgreSQL example adapts a public Docker Compose sample to a
 two-target deployment. The demo replays a failing PR and a corrected deployment
 without containers, credentials or network access.
 
-Inventory adapters capture availability from explicit raw env-file assignments
-or selected keys in a CI job's environment. Future work includes provenance
-for multi-file Compose projections.
+Inventory planning walks parsed bindings to discover conditional host references
+and ordered env-file declarations. Inventory adapters capture availability from
+raw and default-format service env files or selected keys in a CI job's
+environment. The PR check compares redacted policy snapshots and publishes
+introduced findings, verified resolutions, policy removals, and incomplete
+baseline checks by target. Baseline replay uses candidate inventory with the
+original target scope and required keys. Removing profile coverage is reported
+as a policy change. A service falling out of baseline coverage blocks
+verification of any apparent resolution for that target.
+
+YAML binding explanations call the same evaluator as the audit and attach
+the chosen interpolation branches, declaration coordinates, and env-file
+inventory presence to one target, service, and key.
+
+The YAML assembly command generates one target's inventories from the deployment
+process and ordered service env files. The policy reader rejects conflicting
+per-service availability for a shared literal file path during assembly,
+because the policy has one inventory per path per target.

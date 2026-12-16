@@ -71,7 +71,8 @@ the corrected inventory. MoonBit callers can use `audit_snapshot` to obtain a
 ## Supply your own deployment inventories
 
 Use strict UTF-8 JSON with a Compose `services` object. The audited fields are
-`environment` and `env_file`. A map value of `null` or a bare list key inherits
+`environment` and `env_file`. Boolean and numeric environment map values
+are nonempty, including `false` and `0`. A map value of `null` or a bare list key inherits
 the corresponding host variable. Inline assignments override env files even
 when the resulting value is empty or absent. Env-file inventories list effective
 keys and are applied in file order. Within a file inventory, `"unset"` removes
@@ -99,7 +100,7 @@ The allowed states are `empty` and `nonempty`. An unlisted key is absent.
 Required container bindings must be nonempty. Provide inventories for each
 referenced env file. No Docker daemon is needed to run the auditor.
 
-For a Compose YAML project, Docker Compose offers `config --format json
+For callers preparing JSON input, Docker Compose offers `config --format json
 --no-interpolate --no-env-resolution --no-normalize --no-path-resolution` as a
 conversion starting point. Keep the input JSON under review and verify that
 its service environment declarations retain pass-through entries, variable
@@ -120,11 +121,112 @@ production.
 moon run cmd/main -- examples/nextcloud/before.json examples/nextcloud/after.json examples/nextcloud/target-policy.json
 ```
 
-Raw YAML, `include`, `extends` and `profiles` are
-outside this version's profile. Image defaults, build arguments, commands and
-other service fields are outside audit coverage. Interpolation in audited
+The JSON commands expect a single effective service document for each revision.
+Image defaults, build arguments, commands and other service fields are outside
+audit coverage. Interpolation in audited
 assignments supports `$VAR`, braced references, `$$`, and the default, required
 and alternate operators with or without a colon. [Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/)
+
+### Audit a Compose YAML stack
+
+Pass the base file followed by its override files in deployment order. The sample
+compares a Nextcloud base stack with a candidate that adds a database password
+override.
+
+```console
+moon run cmd/main -- check-yaml examples/nextcloud/yaml-policy.json examples/nextcloud/compose.yaml examples/nextcloud/compose.production.yaml
+moon run cmd/main -- diff-yaml examples/nextcloud/yaml-policy.json examples/nextcloud/yaml-policy.json --before examples/nextcloud/compose.yaml --after examples/nextcloud/compose.yaml examples/nextcloud/compose.production.yaml
+```
+
+Both commands exit 1 and locate an empty production binding on line 4 of the
+override. Swapping the two stacks in `diff-yaml` records the fix in `resolved`
+with the baseline source location. Each finding has a `location` with one-based
+file coordinates where available. The `declarations` list shows the inline
+`environment` declarations for that binding in layer order.
+
+The YAML audit profile accepts one base and up to seven overrides. It merges
+`environment` map and list declarations by key and appends `env_file` entries
+in order. A field-level `!reset` clears earlier declarations and ignores its
+payload. A field-level `!override` replaces the earlier field. Either directive
+also works on individual entries in the `environment` mapping. Resetting an
+inline binding exposes the value from a surviving env file, if present.
+Required references in inline environment values are checked per file before
+service selection, including expressions later removed or overwritten.
+Compose can reject a missing `${INNER:?message}` in
+`${OUTER:-${INNER:?message}}` even when OUTER is set. The audit reports this
+failure while tracing OUTER as the source of the value. Ordinary optional
+references in unused operands do not affect the binding. Policy file keys
+use the literal paths in the YAML.
+The audit rejects duplicate YAML keys, multiple documents, anchors, aliases,
+merge keys, other explicit tags, and Compose `include` and `extends`. The
+MoonBit entry point is `load_compose_yaml`.
+[Compose merge rules](https://docs.docker.com/reference/compose-file/merge/)
+
+### Audit Compose profiles and dependencies
+
+With no profile selection, a YAML target includes services without profiles.
+Set `"profiles": ["ops"]` to also include services in `ops`, or
+`"profiles": ["*"]` to enable every profile. When `"services"` lists
+explicit roots, their profiles can be activated automatically. The audit
+includes the roots and their transitive `depends_on` services. Same-profile
+peers outside that closure remain out of scope.
+
+Only selected services contribute env files and container requirements.
+Assembly also captures names needed for required interpolation checks in
+unselected services. For example, a debug service behind a disabled profile
+can still prevent loading if it references `${DEBUG_TOKEN:?missing}`.
+
+Short and long dependency declarations are supported. An undefined dependency,
+a disabled required dependency, or a cycle in the selected graph reports the
+offending YAML location. A defined dependency gated by a disabled profile is
+skipped when it has `required: false`. The merged long form requires
+`condition` and validates an optional `restart` flag. Container lifecycle checks
+and implicit dependencies such as `links` and `network_mode: service:...` are
+outside this audit. A YAML target's local `required` map can include services
+reached through `depends_on`. The JSON audit commands use their existing
+explicit service scope.
+[Compose profiles](https://docs.docker.com/compose/how-tos/profiles/) · [Compose depends_on](https://docs.docker.com/reference/compose-file/services/#depends_on)
+
+The [profile fixture](examples/compose-options/) models a Nextcloud deployment
+with a maintenance job and an optional metrics service. Assemble its four
+redacted inventories and audit the layered configuration without starting any
+containers.
+
+```console
+moon run cmd/main -- assemble-yaml examples/compose-options/policy.json default examples/compose-options/compose.yaml examples/compose-options/compose.production.yaml |
+  moon run cmd/main -- assemble-yaml - operations examples/compose-options/compose.yaml examples/compose-options/compose.production.yaml |
+  moon run cmd/main -- assemble-yaml - maintenance examples/compose-options/compose.yaml examples/compose-options/compose.production.yaml |
+  moon run cmd/main -- assemble-yaml - all examples/compose-options/compose.yaml examples/compose-options/compose.production.yaml |
+  moon run cmd/main -- check-yaml - examples/compose-options/compose.yaml examples/compose-options/compose.production.yaml
+```
+
+The command exits 1 for the fixture's deliberately empty or missing bindings.
+The default target reports an empty `REDIS_HOST`. The maintenance target
+also reports the missing `NEXTCLOUD_TRUSTED_DOMAINS` in the maintenance job
+and skips the unrelated diagnostics service. The all-profiles target also
+reports the cleared metrics binding. Findings carry states and source
+locations.
+
+### Generate a variable capture plan
+
+Run `plan BASE.yaml [OVERRIDE.yaml ...]` for the ordered env-file declarations
+and host variable occurrences. The report gives each reference's operator,
+the enclosing branch conditions, and its source location. The host name list
+includes every potential input to those branches. For example, a fallback
+variable in `${A:-${B}}` is marked as conditional on `A` being unset or empty.
+Required checks have an empty `when` array even inside a conditional operand.
+
+```console
+moon run cmd/main -- plan --host-names examples/nextcloud/compose.yaml examples/nextcloud/compose.production.yaml | moon run cmd/main -- inventory-host -
+```
+
+The example plans `DB_PASSWORD` and `ROTATED_DB_PASSWORD`. Run the pipeline in
+the deployment job to capture their availability states, then pass its output
+to `set-inventory`. The plan lists env-file paths and their declared formats
+without reading the files. A YAML plan spans every service, including profiled
+services. It includes interpolation references in declarations later cleared by
+a merge directive. Library callers can use `YamlProject::inventory_plan`
+or `plan_inventory` for a Compose-shaped JSON document.
 
 ### Capture a CI job's host inventory
 
@@ -145,6 +247,36 @@ platform's name lookup rules. MoonBit callers can use `inventory_from_host`
 with their own lookup function.
 
 ### Assemble a policy without editing inventory JSON by hand
+
+Input JSON documents, generated inventory fragments and assembled policies
+are limited to 1,048,576 UTF-16 code units each. JSON depth is limited to 48
+containers including the root and ignored metadata. The CLI omits the final
+newline when the payload exactly fills the document limit. An oversized
+fragment or combined policy fails with exit 2 and empty stdout. A raw env
+file within the input limit can expand beyond this budget when converted
+to named availability states.
+
+Use `assemble-yaml` to build a complete inventory for one target from the
+current process environment and its service env files.
+
+```console
+moon run cmd/main -- assemble-yaml examples/env-file/policy.json production examples/env-file/compose.yaml examples/env-file/deploy/production.yaml | moon run cmd/main -- check-yaml - examples/env-file/compose.yaml examples/env-file/deploy/production.yaml
+```
+
+The example resolves `PRODUCTION_BINDING` from an earlier env file and
+records the missing optional file as `null`. Relative env-file paths resolve
+from the base Compose file directory. Files are evaluated in service declaration
+order, with project variables taking precedence over the service's inline
+bindings and earlier file values as fallback. Run the command in the process
+environment that represents the deployment. The output replaces only the
+selected target's host and file inventories and preserves its service selection
+and requirements.
+
+If two declarations resolve the same env-file path to different availability
+states, assembly reports a conflict with the declaration location. A missing
+required file is recorded in the policy and reported by `check-yaml`.
+For library integration, use `YamlProject::env_file_paths` and
+`YamlProject::assemble_policy`.
 
 In a CI job with `DB_PASSWORD` set, capture the selected variables, replace
 production's host inventory, and check the Nextcloud candidate:
@@ -184,6 +316,64 @@ for the raw format. The default Compose dotenv format has different quoting
 and interpolation rules. The limits are 1,048,576 code units per file and
 16,384 per line. MoonBit callers can use `inventory_from_raw_env`.
 [Compose raw format](https://github.com/compose-spec/compose-spec/blob/main/spec.md#format) · [Docker CLI raw parser behavior](https://github.com/docker/cli/blob/master/pkg/kvfile/kvfile.go)
+
+### Generate an inventory for a default-format env file
+
+```console
+moon run cmd/main -- inventory-env examples/env-file/override.env --scope examples/env-file/scope.json --previous examples/env-file/previous.json
+```
+
+The adapter follows default-format service `env_file` quoting, comments and
+interpolation. It supports multiline quoted values, portable variable names,
+and LF or CRLF. Output contains only the names touched by this file and their
+`empty`, `nonempty` or `unset` state. Unmentioned names remain absent from the
+fragment. An unresolved bare name records `unset` unless an earlier assignment
+already supplies it. A missing required interpolation returns a line-numbered error.
+
+Supply `--scope` with the effective redacted interpolation context. Combine
+project environment and explicit service environment by taking the project
+state first where both define a name. Pass cumulative earlier env-file states
+in `--previous` when the service uses multiple files. The current file can
+refer to earlier assignments, with `--scope` taking precedence. Both inputs
+default to an empty inventory. The sample carries the fragment through to a
+deployment check using the exact Compose file path.
+
+```console
+moon run cmd/main -- inventory-env examples/env-file/override.env --scope examples/env-file/scope.json --previous examples/env-file/previous.json | moon run cmd/main -- set-inventory examples/env-file/policy.json production - --env-file ./override.env | moon run cmd/main -- check-yaml - examples/env-file/compose.yaml
+```
+
+MoonBit callers can use
+`inventory_from_env_file`. [Compose env-file syntax](https://github.com/compose-spec/compose-spec/blob/main/spec.md#env_file)
+
+### Use the YAML audit as a PR check
+
+Copy [the workflow example](examples/github-actions/compose-audit.yml) to
+`.github/workflows/compose-audit.yml`. Set the repository variable
+`COMPOSE_ENV_AUDIT_REF` to a published auditor commit that contains the
+workflow helper. Commit a redacted policy as `.github/compose-audit.json` and
+adjust the base and override paths in the workflow to match the deployment.
+
+The check reads the baseline and candidate revisions separately. Its job
+summary groups findings and policy removals by deployment target and shows
+source locations. `review-yaml-policy` is the command behind this check.
+It reports deleted targets, services dropped from scope, and removed effective
+required keys. Moving an equivalent requirement between a global rule and
+target-specific rules preserves coverage.
+
+The command also replays baseline rules with the candidate declarations and
+inventory. It reports apparent fixes whose original conditions still fail
+as `unverified_resolved`. An absent candidate inventory for a baseline service
+produces a separate diagnostic. The gate allows existing findings. New findings,
+policy removals, or unavailable baseline checks exit 1. Invalid inputs exit 2.
+[GitHub Actions job summaries](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary)
+
+```console
+moon run cmd/main -- review-yaml-policy examples/nextcloud/yaml-policy.json examples/nextcloud/yaml-policy-relaxed.json --before examples/nextcloud/compose.yaml examples/nextcloud/compose.production.yaml --after examples/nextcloud/compose.yaml examples/nextcloud/compose.production.yaml
+```
+
+The example removes the production database password requirement while the
+password is still empty. It reports one policy removal and one unverified
+resolution. MoonBit callers can use `review_yaml_policy`.
 
 ## Compare deployment inventories
 
@@ -230,6 +420,22 @@ declaration has state `missing` and an empty steps list. A valid query exits 0
 even if it reports findings. Use the audit command to gate deployment.
 MoonBit callers can use `explain_binding` with the same inputs.
 
+Use `explain-yaml` to investigate a binding in a layered Compose stack:
+
+```console
+moon run cmd/main -- explain-yaml examples/nextcloud/yaml-policy.json production db POSTGRES_PASSWORD examples/nextcloud/compose.yaml examples/nextcloud/compose.production.yaml
+```
+
+The example marks the production override on line 4 as effective. The
+`interpolation` entries show that `DB_PASSWORD` selected the alternate
+branch and the missing `ROTATED_DB_PASSWORD` selected an empty default.
+The trace includes only variables consulted during evaluation and reports
+their availability states. Declaration locations carry one-based YAML line
+and column numbers. Env-file entries point to the YAML `env_file`
+declaration, since the policy holds redacted availability states for those
+files. Optional files recorded as absent appear with `present: false`.
+MoonBit callers can use `YamlProject::explain_binding` for the same trace.
+
 Import `cn-cheems/compose-env-audit` and call `audit(before, after, policy)`.
 Use `Report::passed` for CI, `Report::findings` for the full candidate result,
 `Report::introduced` for new finding identities and `Report::to_json` to export.
@@ -242,6 +448,11 @@ moon run --deny-warn scripts/verify.mbtx
 The verification script exercises the library on four targets and runs the
 failing and corrected CLI cases on Wasm and native. It uses the pinned compiler
 `0.10.22+124d61d05`, Node.js for JavaScript, and a local C toolchain for native.
+Linux CI also compares the YAML example against Docker Compose v2.40.3 using
+`moon run --deny-warn scripts/verify-compose.mbtx`. The comparison covers the
+merge directives and default, enabled, explicitly selected, and wildcard
+profile scopes, plus boolean environment values and required operands.
+An additional Wasm CI job checks compiler and core `1.0.0-rc2+ca74ebe6d`.
 The project design and roadmap are in [DESIGN.md](DESIGN.md).
 
 ## License and sources
@@ -257,3 +468,14 @@ The project design and roadmap are in [DESIGN.md](DESIGN.md).
 - The raw inventory adapter uses Docker's format documentation as a behavioral
   reference. Its MoonBit implementation and raw-env examples were written for
   this project. [Docker CLI license](https://github.com/docker/cli/blob/master/LICENSE)
+- YAML parsing uses [moonbit-community/yaml](https://mooncakes.io/docs/moonbit-community/yaml%400.0.10)
+  under the MIT license. The layered YAML sample adapts the same CC0-1.0
+  Nextcloud example referenced above.
+- Default env-file availability is checked against Docker Compose v2.40.3.
+  Compose's parser and lookup behavior provided the reference for the MoonBit
+  implementation. [Compose dependency version](https://github.com/docker/compose/blob/v2.40.3/go.mod) · [compose-go Apache-2.0 license](https://github.com/compose-spec/compose-go/blob/v2.9.1/LICENSE)
+- The profile fixture and tests were written for this project under
+  Apache-2.0. The Compose merge and profile references linked above, and
+  Docker Compose v2.40.3, provided the expected behavior.
+- The load-time interpolation tests use synthetic data under Apache-2.0 and
+  compare against [compose-go substitution behavior](https://github.com/compose-spec/compose-go/blob/v2.9.1/template/template.go#L281-L336).

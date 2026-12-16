@@ -1,0 +1,6 @@
+services:
+  app:
+    env_file:
+      - ./production.env
+      - path: ./not-provisioned.env
+        required: false

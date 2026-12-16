@@ -46,5 +46,5 @@ pub fn inventory_from_host(
       )
     }
   }
-  Json::object(inventory)
+  checked_inventory(Json::object(inventory), "host-names")
 }

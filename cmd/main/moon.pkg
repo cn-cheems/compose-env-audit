@@ -2,9 +2,11 @@ import {
   "cn-cheems/compose-env-audit" @audit,
   "moonbitlang/async/fs",
   "moonbitlang/async/io",
+  "moonbitlang/async/os_error",
   "moonbitlang/async/stdio",
   "moonbitlang/core/env",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/path",
 }
 
 supported_targets = "+wasm+native"

@@ -67,7 +67,8 @@ async fn main {
   }
   let files = [
     "LICENSE", "README.md", "examples/nextcloud/before.json", "examples/nextcloud/after.json",
-    "examples/nextcloud/policy.json", "examples/nextcloud/fixed-policy.json",
+    "examples/nextcloud/policy.json", "examples/nextcloud/fixed-policy.json", "examples/nextcloud/compose.yaml",
+    "examples/nextcloud/compose.production.yaml", "examples/nextcloud/yaml-policy.json",
   ]
   let archive = "_build/preview/compose-env-audit.tar.gz"
   let archive_args = ["-czf", archive, "-C", folder, name]
@@ -75,10 +76,27 @@ async fn main {
     copy_file(file, folder + "/" + file)
     archive_args.push(file)
   }
+  @fs.mkdir(folder + "/licenses", allow_exist=true)
+  for dependency in ["moonbit-community/yaml", "moonbitlang/async"] {
+    let notice = "licenses/" + dependency.replace_all(old="/", new="-") + ".txt"
+    copy_file(".mooncakes/" + dependency + "/LICENSE", folder + "/" + notice)
+    archive_args.push(notice)
+  }
   @shell.Cmd("tar", archive_args).run()
   let extracted = "_build/preview/smoke"
   @fs.mkdir(extracted, recursive=true, allow_exist=true)
   @shell.Cmd("tar", ["-xzf", archive, "-C", extracted]).run()
   smoke_preview("./" + extracted + "/" + name, extracted)
+  let example = extracted + "/examples/nextcloud/"
+  let yaml = @shell.Cmd("./" + extracted + "/" + name, [
+    "check-yaml",
+    example + "yaml-policy.json",
+    example + "compose.yaml",
+    example + "compose.production.yaml",
+  ]).output()
+  guard yaml.exit_code() == 1 &&
+    yaml.stdout().contains("compose.production.yaml\",\"line\":4,") else {
+    fail("preview did not locate the YAML override regression")
+  }
   println("Verified native preview: " + archive)
 }

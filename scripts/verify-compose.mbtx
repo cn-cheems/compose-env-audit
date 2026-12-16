@@ -1,0 +1,356 @@
+----
+import {
+  "moonbitlang/async@0.22.5/fs",
+  "moonbitlang/async@0.22.5/shell",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+----
+
+///|
+async fn verify_dotenv(command : String, prefix : Array[String]) -> Unit {
+  let sample = "examples/env-file/"
+  let base = sample + "compose.yaml"
+  let overlay = sample + "deploy/production.yaml"
+  let env = { "AUDIT_FIXTURE_DEPLOYMENT": "compose-parity-fixture" }
+  let upstream = @shell.Cmd(
+    command,
+    prefix +
+    [
+      "--env-file", "examples/nextcloud/postgres.raw.env", "-f", base, "-f", overlay,
+      "config", "--format", "json",
+    ],
+    env~,
+  ).output()
+  guard upstream.exit_code() == 0 &&
+    @json.parse(upstream.stdout()) is Object(root) &&
+    root.get("services") is Some(Object(services)) &&
+    services.get("app") is Some(Object(app)) &&
+    app.get("environment") is Some(Object(environment)) else {
+    fail("Docker Compose did not render the default env-file example")
+  }
+  let ours = @shell.Cmd("moon", [
+    "run",
+    "--target",
+    "wasm",
+    "--deny-warn",
+    "cmd/main",
+    "--",
+    "inventory-env",
+    sample + "override.env",
+    "--scope",
+    sample + "scope.json",
+    "--previous",
+    sample + "previous.json",
+  ]).output()
+  guard ours.exit_code() == 0 &&
+    @json.parse(ours.stdout()) is Object(inventory) &&
+    inventory.length() == 9 else {
+    fail("default env-file inventory was incomplete")
+  }
+  for key, value in inventory {
+    let expected = match environment.get(key) {
+      None | Some(Null) => "unset"
+      Some(String("")) => "empty"
+      Some(String(_)) => "nonempty"
+      _ => fail("unexpected Compose environment value type")
+    }
+    guard value == Json::string(expected) else {
+      fail("default env-file state differs for " + key)
+    }
+  }
+  let assembled = @shell.Cmd(
+    "moon",
+    [
+      "run",
+      "--target",
+      "wasm",
+      "--deny-warn",
+      "cmd/main",
+      "--",
+      "assemble-yaml",
+      sample + "policy.json",
+      "production",
+      base,
+      overlay,
+    ],
+    env~,
+  ).output()
+  guard assembled.exit_code() == 0 &&
+    !assembled.stdout().contains("compose-parity-fixture") &&
+    @json.parse(assembled.stdout()) is Object(policy) &&
+    policy.get("targets") is Some(Object(targets)) &&
+    targets.get("production") is Some(Object(production)) &&
+    production.get("files") is Some(Object(files)) &&
+    files.get("./production.env") is Some(Object(captured)) &&
+    files.get("./not-provisioned.env") is Some(Null) else {
+    fail("assembled policy did not record the deployment files")
+  }
+  for key in ["PRODUCTION_BINDING", "DEPLOYMENT_OPTIONAL"] {
+    guard environment.get(key) is Some(String(value)) &&
+      !value.is_empty() &&
+      captured.get(key) is Some(String("nonempty")) else {
+      fail("assembled availability differs from Docker Compose for " + key)
+    }
+  }
+}
+
+///|
+async fn verify_compose_options(
+  command : String,
+  prefix : Array[String],
+) -> Unit {
+  let sample = "examples/compose-options/"
+  let layers = [sample + "compose.yaml", sample + "compose.production.yaml"]
+  let moon = ["run", "--target", "wasm", "--deny-warn", "cmd/main", "--"]
+  let compose = prefix +
+    ["--env-file", sample + "production.env", "-f", layers[0], "-f", layers[1]]
+  let cases = [
+    ("default", [], []),
+    ("operations", ["--profile", "ops"], []),
+    ("maintenance", ["--profile", "ops"], ["maintenance"]),
+    ("all", ["--profile", "*"], []),
+  ]
+  let mut policy = ""
+  for (target, _, _) in cases {
+    let assembled = if policy.is_empty() {
+      @shell.Cmd(
+        "moon",
+        moon + ["assemble-yaml", sample + "policy.json", target] + layers,
+      ).output()
+    } else {
+      @shell.Cmd(
+        "moon",
+        moon + ["assemble-yaml", "-", target] + layers,
+        stdin=Text(policy),
+      ).output()
+    }
+    guard assembled.exit_code() == 0 &&
+      !assembled.stdout().contains("cloud.example.test") else {
+      fail("could not assemble a redacted inventory for " + target)
+    }
+    policy = assembled.stdout()
+  }
+  let result = @shell.Cmd(
+    "moon",
+    moon + ["check-yaml", "-"] + layers,
+    stdin=Text(policy),
+  ).output()
+  guard result.exit_code() == 1 &&
+    @json.parse(result.stdout()) is Object(report) &&
+    report.get("findings") is Some(Array(findings)) &&
+    @json.parse(policy) is Object(policy_root) &&
+    policy_root.get("required") is Some(Object(required)) else {
+    fail("Compose options fixture did not produce its report")
+  }
+  let expected = Map([])
+  for (target, flags, selected) in cases {
+    let upstream = @shell.Cmd(
+      command,
+      compose + flags + ["config", "--format", "json"] + selected,
+    ).output()
+    guard upstream.exit_code() == 0 &&
+      @json.parse(upstream.stdout()) is Object(root) &&
+      root.get("services") is Some(Object(services)) else {
+      fail("Docker Compose could not render the " + target + " profile fixture")
+    }
+    for service, config in services {
+      guard config is Object(config) &&
+        required.get(service) is Some(Array(names)) else {
+        fail("unexpected fixture service " + service)
+      }
+      let env = match config.get("environment") {
+        Some(Object(env)) => env
+        _ => Map([])
+      }
+      for name in names {
+        guard name is String(name) else { fail("invalid fixture key") }
+        let code = match env.get(name) {
+          None | Some(Null) => "missing-container-binding"
+          Some(String("")) => "empty-container-binding"
+          Some(String(_)) => continue
+          _ => fail("unexpected Docker Compose environment state")
+        }
+        expected[(target, service, name, code)] = true
+      }
+    }
+  }
+  guard findings.length() == expected.length() else {
+    fail("profile and merge fixture finding count differs from Docker Compose")
+  }
+  for finding in findings {
+    guard finding is Object(finding) &&
+      finding.get("target") is Some(String(target)) &&
+      finding.get("service") is Some(String(service)) &&
+      finding.get("key") is Some(String(key)) &&
+      finding.get("code") is Some(String(code)) &&
+      expected.contains((target, service, key, code)) else {
+      fail("profile and merge fixture finding differs from Docker Compose")
+    }
+    expected.remove((target, service, key, code))
+  }
+  guard expected.is_empty() else {
+    fail("missing Docker Compose fixture findings")
+  }
+}
+
+///|
+async fn verify_load_checks(command : String, prefix : Array[String]) -> Unit {
+  let scratch = @fs.tmpdir(prefix="compose-load-")
+  defer @fs.rmdir(scratch)
+  let input = scratch + "/compose.yaml"
+  let policy = scratch + "/policy.json"
+  let rules =
+    #|{"targets":{"prod":{"host":{"CEA_PRESENT":"nonempty","CEA_MISSING":"empty","CEA_OFF":"empty"},"files":{}}},"required":{"api":["TOKEN"]}}
+  @fs.write_file(policy, rules)
+  defer @fs.remove(policy)
+  @fs.write_file(input, "")
+  defer @fs.remove(input)
+  let env = { "CEA_PRESENT": "fixture", "CEA_MISSING": "", "CEA_OFF": "" }
+  for
+    (value, extra, status) in [
+      ("false", "", 0),
+      ("true", "", 0),
+      ("'${CEA_PRESENT:-${CEA_MISSING:-fallback}}'", "", 0),
+      ("'${CEA_PRESENT:-${CEA_MISSING:?marker}}'", "", 1),
+      ("'x${CEA_OFF:+${CEA_MISSING:?marker}}'", "", 1),
+      (
+        "ok", "  debug: {image: alpine, profiles: [ops], environment: {X: '${CEA_MISSING:?marker}'}}\n",
+        1,
+      ),
+    ] {
+    @fs.write_file(
+      input,
+      "services:\n  api: {image: alpine, environment: {TOKEN: " +
+      value +
+      "}}\n" +
+      extra,
+    )
+    let compose = @shell.Cmd(
+      command,
+      prefix +
+      [
+        "--env-file", "examples/nextcloud/postgres.raw.env", "-p", "cea-load", "-f",
+        input, "config", "--format", "json",
+      ],
+      env~,
+    ).output()
+    let audit = @shell.Cmd("moon", [
+      "run", "--target", "wasm", "--deny-warn", "cmd/main", "--", "check-yaml", policy,
+      input,
+    ]).output()
+    guard compose.exit_code() == status && audit.exit_code() == status else {
+      fail("Compose loading disagreed with the audit for " + value)
+    }
+    if status == 1 {
+      guard compose.stderr().contains("CEA_MISSING") &&
+        audit.stdout().contains("\"source_key\":\"CEA_MISSING\"") &&
+        audit.stdout().contains("required-reference") &&
+        !audit.stdout().contains("marker") else {
+        fail("missing or unredacted required reference")
+      }
+    }
+  }
+}
+
+///|
+async fn main {
+  let (command, prefix) = match @env.args()[1:] {
+    [] => ("docker", ["compose"])
+    [standalone] => (standalone, [])
+    _ => fail("expected an optional standalone Docker Compose executable")
+  }
+  let expected_version = "2.40.3"
+  let version = @shell.Cmd(command, prefix + ["version", "--short"]).output()
+  let reported = version.stdout().trim().to_owned()
+  guard version.exit_code() == 0 &&
+    (reported == expected_version || reported == "v" + expected_version) else {
+    fail("expected Docker Compose " + expected_version)
+  }
+  let base = "examples/nextcloud/compose.yaml"
+  let over = "examples/nextcloud/compose.production.yaml"
+  let policy = "examples/nextcloud/yaml-policy.json"
+  let result = @shell.Cmd("moon", [
+    "run", "--target", "wasm", "--deny-warn", "cmd/main", "--", "check-yaml", policy,
+    base, over,
+  ]).output()
+  guard result.exit_code() == 1 &&
+    @json.parse(result.stdout()) is Object(report) &&
+    report.get("findings") is Some(Array(findings)) else {
+    fail("YAML comparison fixture did not return its expected report")
+  }
+  let args = prefix +
+    [
+      "--env-file", "examples/nextcloud/postgres.raw.env", "-f", base, "-f", over,
+      "config", "--format", "json",
+    ]
+  for case in [("production", ""), ("staging", "rotated-fixture")] {
+    let (target, rotated) = case
+    let compose = @shell.Cmd(command, args, env={
+      "DB_PASSWORD": "base-fixture",
+      "ROTATED_DB_PASSWORD": rotated,
+    }).output()
+    guard compose.exit_code() == 0 &&
+      @json.parse(compose.stdout()) is Object(root) &&
+      root.get("services") is Some(Object(services)) &&
+      services.get("db") is Some(Object(db)) &&
+      db.get("environment") is Some(Object(environment)) &&
+      environment.get("POSTGRES_PASSWORD") is Some(String(password)) else {
+      fail("Docker Compose did not render the sample configuration")
+    }
+    let flagged = findings.any(finding => {
+      finding is Object(fields) &&
+      fields.get("target") is Some(String(name)) &&
+      name == target &&
+      fields.get("code") is Some(String("empty-container-binding"))
+    })
+    guard password.is_empty() == flagged else {
+      fail("effective password availability differs for " + target)
+    }
+  }
+  let overwritten = @shell.Cmd(command, args, env={
+    "DB_PASSWORD": "",
+    "ROTATED_DB_PASSWORD": "rotated-fixture",
+  }).output()
+  guard overwritten.exit_code() != 0 &&
+    overwritten.stderr().contains("provide DB_PASSWORD") else {
+    fail(
+      "Docker Compose did not evaluate the required expression before merging",
+    )
+  }
+  let moon = ["run", "--target", "wasm", "--deny-warn", "cmd/main", "--"]
+  let updated = @shell.Cmd(
+    "moon",
+    moon + ["set-inventory", policy, "production", "-"],
+    stdin=Text(
+      "{\"DB_PASSWORD\":\"empty\",\"ROTATED_DB_PASSWORD\":\"nonempty\"}",
+    ),
+  ).output()
+  guard updated.exit_code() == 0 else {
+    fail("could not prepare the missing required input case")
+  }
+  let audit = @shell.Cmd(
+    "moon",
+    moon + ["check-yaml", "-", base, over],
+    stdin=Text(updated.stdout()),
+  ).output()
+  guard audit.exit_code() == 1 &&
+    audit
+    .stdout()
+    .contains(
+      "\"pointer\":\"/layers/0/services/db/environment/POSTGRES_PASSWORD\",\"code\":\"required-reference\"",
+    ) else {
+    fail("the audit did not flag the shadowed required expression")
+  }
+  println("Docker Compose parity verified for the Nextcloud YAML layers")
+  verify_dotenv(command, prefix)
+  println("Docker Compose parity verified for the default env-file fixture")
+  verify_compose_options(command, prefix)
+  verify_load_checks(command, prefix)
+  println(
+    "Docker Compose parity verified for boolean values and load-time checks",
+  )
+  println(
+    "Docker Compose parity verified for merge directives and profile selections",
+  )
+}

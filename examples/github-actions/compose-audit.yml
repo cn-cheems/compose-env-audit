@@ -1,0 +1,47 @@
+name: Compose environment audit
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the PR baseline
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: before
+          persist-credentials: false
+      - name: Check out the candidate
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: after
+          persist-credentials: false
+      - name: Check out ComposeEnvAudit
+        uses: actions/checkout@v5
+        with:
+          repository: cn-cheems/compose-env-audit
+          ref: ${{ vars.COMPOSE_ENV_AUDIT_REF || 'configure-COMPOSE_ENV_AUDIT_REF' }}
+          path: auditor
+          persist-credentials: false
+      - uses: hustcer/setup-moonbit@v1
+        with:
+          version: 0.10.22+124d61d05
+          core-version: 0.10.22+124d61d05
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: moon update
+        working-directory: auditor
+      - name: Compare redacted deployment policies
+        working-directory: auditor
+        run: >-
+          moon run --deny-warn scripts/pr-audit.mbtx --
+          ../before/.github/compose-audit.json ../after/.github/compose-audit.json
+          --before ../before/compose.yaml
+          --after ../after/compose.yaml

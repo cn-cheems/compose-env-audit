@@ -1,0 +1,8 @@
+services:
+  app:
+    image: alpine:3.20
+    env_file:
+      - ./base.env
+      - ./override.env
+    environment:
+      DOTENV_SERVICE_FIXTURE: example

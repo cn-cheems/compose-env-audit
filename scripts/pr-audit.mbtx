@@ -1,0 +1,152 @@
+----
+import {
+  "moonbitlang/async@0.22.5/fs",
+  "moonbitlang/async@0.22.5/shell",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+----
+
+///|
+fn cell(value : String) -> String {
+  let text = StringBuilder()
+  for ch in value.iter().take(160) {
+    match ch {
+      '&' => text.write_string("&amp;")
+      '<' => text.write_string("&lt;")
+      '>' => text.write_string("&gt;")
+      '|' => text.write_string("&#124;")
+      '[' => text.write_string("&#91;")
+      ']' => text.write_string("&#93;")
+      '`' => text.write_string("&#96;")
+      '*' => text.write_string("&#42;")
+      '_' => text.write_string("&#95;")
+      '\\' => text.write_string("&#92;")
+      '\n' | '\r' | '\t' => text.write_char(' ')
+      _ => text.write_char(ch)
+    }
+  }
+  "<code>" + text.to_string() + "</code>"
+}
+
+///|
+fn field(values : Map[String, Json], key : String) -> String {
+  if values.get(key) is Some(String(value)) {
+    value
+  } else {
+    ""
+  }
+}
+
+///|
+fn render_findings(
+  body : StringBuilder,
+  label : String,
+  findings : Array[Json],
+) -> Unit {
+  body.write_string(
+    "\n## " + label + " (" + findings.length().to_string() + ")\n\n",
+  )
+  if findings.is_empty() {
+    body.write_string("None.\n")
+    return
+  }
+  let targets : Map[String, Array[Map[String, Json]]] = Map([])
+  for item in findings {
+    if item is Object(values) {
+      let target = field(values, "target")
+      match targets.get(target) {
+        Some(rows) => rows.push(values)
+        None => targets[target] = [values]
+      }
+    }
+  }
+  let mut shown = 0
+  let limit = 30
+  for target, rows in targets {
+    if shown >= limit {
+      break
+    }
+    body.write_string(
+      "### " + cell(target) + " (" + rows.length().to_string() + ")\n\n",
+    )
+    body.write_string(
+      "| Service | Variable | Finding | Source |\n| --- | --- | --- | --- |\n",
+    )
+    for row in rows {
+      if shown >= limit {
+        break
+      }
+      let source = if row.get("location") is Some(Object(location)) &&
+        location.get("line") is Some(Number(line, ..)) {
+        field(location, "file") + ":" + line.to_int().to_string()
+      } else {
+        field(row, "pointer")
+      }
+      body.write_string(
+        "| " +
+        cell(field(row, "service")) +
+        " | " +
+        cell(field(row, "key")) +
+        " | " +
+        cell(field(row, "code")) +
+        " | " +
+        cell(source) +
+        " |\n",
+      )
+      shown += 1
+    }
+    body.write_string("\n")
+  }
+  if shown < findings.length() {
+    body.write_string(
+      "Showing the first " + limit.to_string() + " findings in this section.\n",
+    )
+  }
+}
+
+///|
+async fn main {
+  guard @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(summary) &&
+    !summary.is_empty() else {
+    fail("GITHUB_STEP_SUMMARY must name a writable summary file")
+  }
+  let result = @shell.Cmd(
+    "moon",
+    [
+      "run", "--target", "wasm", "--deny-warn", "cmd/main", "--", "review-yaml-policy",
+    ] +
+    @env.args()[1:].to_owned(),
+  ).output()
+  let body = StringBuilder()
+  body.write_string("# Compose environment audit\n")
+  let status = result.exit_code()
+  let parsed = @json.parse(result.stdout()) catch { _ => Json::null() }
+  let code = if (status == 0 || status == 1) &&
+    parsed is Object(root) &&
+    root.get("kind") is Some(String("yaml-policy-review")) &&
+    root.get("introduced") is Some(Array(introduced)) &&
+    root.get("resolved") is Some(Array(resolved)) &&
+    root.get("policy_changes") is Some(Array(changes)) &&
+    root.get("baseline_introduced") is Some(Array(replay_introduced)) &&
+    root.get("baseline_unavailable") is Some(Array(unavailable)) &&
+    root.get("unverified_resolved") is Some(Array(unverified)) {
+    render_findings(body, "Introduced", introduced)
+    render_findings(body, "Policy removals", changes)
+    render_findings(body, "Introduced under baseline policy", replay_introduced)
+    render_findings(body, "Baseline checks unavailable", unavailable)
+    render_findings(body, "Resolved", resolved)
+    render_findings(body, "Not verified as resolved", unverified)
+    status
+  } else {
+    body.write_string(
+      "\nAudit could not run. Check the policy and Compose file paths.\n\n",
+    )
+    body.write_string(cell(result.stderr().trim().to_owned()) + "\n")
+    2
+  }
+  @fs.write_file(summary, body.to_string(), append=true)
+  if code != 0 {
+    @env.exit(code)
+  }
+}

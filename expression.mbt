@@ -15,6 +15,37 @@ priv enum Modifier {
 }
 
 ///|
+fn Modifier::operator(self : Modifier) -> String {
+  match self {
+    Plain => "direct"
+    Default(false) => "-"
+    Default(true) => ":-"
+    Required(false) => "?"
+    Required(true) => ":?"
+    Alternate(false) => "+"
+    Alternate(true) => ":+"
+  }
+}
+
+///|
+priv enum InterpolationBranch {
+  HostValue
+  DefaultOperand
+  AlternateOperand
+  AlternateSkipped
+  RequiredUnavailable
+}
+
+///|
+priv struct InterpolationDecision {
+  name : String
+  modifier : Modifier
+  input : State
+  branch : InterpolationBranch
+  depth : Int32
+}
+
+///|
 priv enum Part {
   Literal
   Variable(String, Modifier, Array[Part])
@@ -144,38 +175,90 @@ fn evaluate(
   host : Map[String, State],
   missing : (String, String) -> Unit,
 ) -> State {
+  evaluate_with_lookup(
+    parts,
+    name => host.get(name).unwrap_or(Missing),
+    missing,
+  )
+}
+
+///|
+fn evaluate_with_lookup(
+  parts : Array[Part],
+  lookup : (String) -> State,
+  missing : (String, String) -> Unit,
+  observe? : (InterpolationDecision) -> Unit,
+  depth~ : Int32 = 0,
+  required_only~ : Bool = false,
+) -> State {
   let mut result = Empty
   for part in parts {
     let state = match part {
       Literal => Nonempty
       Variable(name, modifier, operand) => {
-        let value = host.get(name).unwrap_or(Missing)
-        match modifier {
+        // Compose substitutes nested operands before choosing the value.
+        // Skipped values can still contain a fatal required reference.
+        if required_only && !(modifier is Required(_)) {
+          if !operand.is_empty() {
+            let _ = evaluate_with_lookup(
+              operand,
+              lookup,
+              missing,
+              observe?,
+              depth=depth + 1,
+              required_only=true,
+            )
+          }
+          continue
+        }
+        let value = lookup(name)
+        let branch = match modifier {
           Plain => {
             if value == Missing {
               missing("unbound-reference", name)
             }
-            value
+            HostValue
           }
           Default(empty_is_missing) =>
             if absent(value, empty_is_missing) {
-              evaluate(operand, host, missing)
+              DefaultOperand
             } else {
-              value
+              HostValue
             }
           Alternate(empty_is_missing) =>
             if absent(value, empty_is_missing) {
-              Empty
+              AlternateSkipped
             } else {
-              evaluate(operand, host, missing)
+              AlternateOperand
             }
           Required(empty_is_missing) =>
             if absent(value, empty_is_missing) {
               missing("required-reference", name)
-              Empty
+              RequiredUnavailable
             } else {
-              value
+              HostValue
             }
+        }
+        if observe is Some(record) {
+          record({ name, modifier, input: value, branch, depth, })
+        }
+        let use_operand = branch is DefaultOperand || branch is AlternateOperand
+        let nested = if operand.is_empty() {
+          Empty
+        } else {
+          evaluate_with_lookup(
+            operand,
+            lookup,
+            missing,
+            observe?,
+            depth=depth + 1,
+            required_only=!use_operand,
+          )
+        }
+        match branch {
+          HostValue => value
+          AlternateSkipped | RequiredUnavailable => Empty
+          DefaultOperand | AlternateOperand => nested
         }
       }
     }

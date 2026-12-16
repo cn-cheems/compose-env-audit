@@ -1,0 +1,4 @@
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:+${ROTATED_DB_PASSWORD-}}

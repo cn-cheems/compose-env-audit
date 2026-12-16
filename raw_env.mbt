@@ -62,5 +62,5 @@ pub fn inventory_from_raw_env(text : String) -> Json raise InputError {
   for name in keys(bindings) {
     sorted[name] = bindings[name]
   }
-  Json::object(sorted)
+  checked_inventory(Json::object(sorted), "raw-env")
 }

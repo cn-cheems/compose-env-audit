@@ -1,0 +1,12 @@
+services:
+  app:
+    env_file: !override [./production.env]
+    environment:
+      NEXTCLOUD_TRUSTED_DOMAINS: !reset null
+      REDIS_HOST: !override ''
+  maintenance:
+    environment: !override
+      POSTGRES_HOST: db
+  metrics:
+    env_file: !reset []
+    environment: !reset {}

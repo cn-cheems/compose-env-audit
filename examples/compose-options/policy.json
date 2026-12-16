@@ -1,0 +1,17 @@
+{
+  "targets": {
+    "default": {"host": {}, "files": {}},
+    "operations": {"host": {}, "files": {}, "profiles": ["ops"]},
+    "maintenance": {"host": {}, "files": {}, "services": ["maintenance"]},
+    "all": {"host": {}, "files": {}, "profiles": ["*"]}
+  },
+  "required": {
+    "app": ["NEXTCLOUD_TRUSTED_DOMAINS", "POSTGRES_HOST", "REDIS_HOST"],
+    "db": ["POSTGRES_PASSWORD"],
+    "maintenance": ["NEXTCLOUD_TRUSTED_DOMAINS", "POSTGRES_HOST"],
+    "backup-store": ["BACKUP_DIR"],
+    "optional-cache": ["REDIS_PORT"],
+    "diagnostics": ["STATUS_ENDPOINT"],
+    "metrics": ["LEGACY_BINDING"]
+  }
+}

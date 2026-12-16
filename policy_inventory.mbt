@@ -20,7 +20,9 @@ pub fn set_inventory(
   env_file? : String,
 ) -> String raise InputError {
   let root = object(parse_input(policy, "policy"), "policy")
-  let _ = parse_policy_object(root)
+  // This operation edits inventories alone. YAML service scopes can only be
+  // validated against the downstream Compose stack and its dependency graph.
+  let _ = parse_policy_object(root, yaml=true)
   check_label(target, "target")
   let targets = object(root["targets"], "policy/targets")
   let target_path = "policy/targets/" + target
@@ -48,7 +50,7 @@ pub fn set_inventory(
     }
   }
   let output = Json::object(root).stringify()
-  guard output.length() <= 1048576 else {
+  guard output.length() <= JsonLimit else {
     raise InputError("policy", "updated policy exceeds 1048576 code units")
   }
   output

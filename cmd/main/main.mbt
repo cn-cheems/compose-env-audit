@@ -43,10 +43,17 @@ let explain_usage : String = "       compose-env-audit explain COMPOSE.json POLI
 let raw_env_usage : String = "       compose-env-audit inventory-raw FILE.env"
 
 ///|
-let host_inventory_usage : String = "       compose-env-audit inventory-host NAMES.json"
+let host_inventory_usage : String = "       compose-env-audit inventory-host NAMES.json|-"
 
 ///|
 let set_inventory_usage : String = "       compose-env-audit set-inventory POLICY.json TARGET INVENTORY.json|- [--env-file PATH]"
+
+///|
+// Keep the newline for line-oriented consumers when it fits in the reader's
+// document budget. An exact-limit payload must survive an unmodified pipe.
+async fn write_document(text : String) -> Unit {
+  @stdio.stdout.write(if text.length() == 1048576 { text } else { text + "\n" })
+}
 
 ///|
 async fn run_set_inventory(
@@ -58,17 +65,17 @@ async fn run_set_inventory(
   let policy = read_input(policy)
   let inventory = read_file_or_stdin(inventory)
   let updated = @audit.set_inventory(policy, inventory, target~, env_file?)
-  @stdio.stdout.write(updated + "\n")
+  write_document(updated)
   0
 }
 
 ///|
 async fn run_host_inventory(path : String) -> Int32 {
   let inventory = @audit.inventory_from_host(
-    read_input(path),
+    read_file_or_stdin(path),
     lookup=@env.get_env_var,
   )
-  @stdio.stdout.write(inventory.stringify() + "\n")
+  write_document(inventory.stringify())
   0
 }
 
@@ -92,7 +99,7 @@ async fn run_check(compose : String, policy : String) -> Int32 {
 ///|
 async fn run_raw_inventory(path : String) -> Int32 {
   let inventory = @audit.inventory_from_raw_env(read_input(path))
-  @stdio.stdout.write(inventory.stringify() + "\n")
+  write_document(inventory.stringify())
   0
 }
 
@@ -181,21 +188,48 @@ async fn main {
       ["--help"] => {
         println(usage)
         println(snapshot_usage)
+        println(check_yaml_usage)
+        println(diff_yaml_usage)
+        println(review_yaml_usage)
+        println(plan_usage)
+        println(assemble_usage)
         println(explain_usage)
+        println(explain_yaml_usage)
         println(raw_env_usage)
+        println(env_inventory_usage)
         println(host_inventory_usage)
         println(set_inventory_usage)
         0
       }
       ["explain", compose, policy, target, service, key] =>
         run_explain(compose, policy, target, service, key)
+      ["explain-yaml", policy, target, service, key, .. paths] =>
+        run_explain_yaml(policy, target, service, key, paths)
       ["inventory-raw", path] => run_raw_inventory(path)
+      ["inventory-env", path, .. options] => run_env_inventory(path, options)
       ["inventory-host", path] => run_host_inventory(path)
       ["set-inventory", policy, target, inventory] =>
         run_set_inventory(policy, target, inventory)
       ["set-inventory", policy, target, inventory, "--env-file", path] =>
         run_set_inventory(policy, target, inventory, env_file=path)
       ["check", compose, policy] => run_check(compose, policy)
+      ["check-yaml", policy, .. paths] => run_check_yaml(policy, paths)
+      ["diff-yaml", old_policy, new_policy, "--before", .. paths] =>
+        run_diff_yaml(old_policy, new_policy, paths)
+      [
+        "diff-yaml",
+        "--regressions-only",
+        old_policy,
+        new_policy,
+        "--before",
+        .. paths,
+      ] => run_diff_yaml(old_policy, new_policy, paths, regressions_only=true)
+      ["review-yaml-policy", old_policy, new_policy, "--before", .. paths] =>
+        run_diff_yaml(old_policy, new_policy, paths, review_policy=true)
+      ["plan", "--host-names", .. paths] => run_plan(paths, names_only=true)
+      ["plan", .. paths] => run_plan(paths)
+      ["assemble-yaml", policy, target, .. paths] =>
+        run_assemble_yaml(policy, target, paths)
       [before, after, policy, .. options] =>
         run_audit(before, after, policy, options)
       _ => raise @audit.InputError("arguments", usage)
