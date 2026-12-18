@@ -58,19 +58,17 @@ fn YamlProject::append_service(
   layer : Int32,
   name : String,
   service : YamlField,
+  depth : Int32,
 ) -> Unit raise InputError {
   let location = yaml_location(file, service.mark)
   check_label(name, location.label())
   let fields = yaml_object(service.node, file)
-  if fields.get("extends") is Some(value) {
-    raise InputError(
-      yaml_location(file, value.mark).label(),
-      "extends is outside the YAML audit profile",
-    )
-  }
   self.add_selection(file, name, fields)
   let service_path = "/services/" + name
-  let layer_path = "/layers/" + layer.to_string() + service_path
+  let layer_path = "/layers/" +
+    layer.to_string() +
+    service_path +
+    (if depth == 1 { "" } else { "/extends/" + (depth - 1).to_string() })
   self.locations[service_path + "/environment"] = location
   let effective = match self.services.get(name) {
     Some(value) => value
@@ -195,6 +193,18 @@ fn YamlProject::environment_values(
 pub fn load_compose_yaml(
   sources : Array[ComposeSource],
 ) -> YamlProject raise InputError {
+  load_compose_bundle(sources, libraries=[])
+}
+
+///|
+/// Resolve extends against explicit source labels, without filesystem access.
+pub fn load_compose_bundle(
+  sources : Array[ComposeSource],
+  libraries~ : Array[ComposeSource],
+) -> YamlProject raise InputError {
+  guard libraries.length() <= 32 else {
+    raise InputError("compose", "too many libraries")
+  }
   guard sources.length() >= 1 && sources.length() <= 8 else {
     raise InputError(
       "compose", "expected a base YAML file and at most seven overrides",
@@ -207,7 +217,8 @@ pub fn load_compose_yaml(
   }
   let seen : Map[String, Bool] = Map([])
   let mut units = 0
-  for layer, source in sources {
+  let inheritance : Inheritance = { documents: Map([]), budget: new_budget(), }
+  for layer, source in sources + libraries {
     guard !seen.contains(source.file) else {
       raise InputError(
         source.file,
@@ -228,14 +239,21 @@ pub fn load_compose_yaml(
     }
     if root.get("services") is Some(field) {
       let services = yaml_object(field.node, source.file)
-      for name in keys(services) {
-        project.append_service(source.file, layer, name, services[name])
-      }
+      inheritance.documents[source.file] = services
     } else if layer == 0 {
       raise InputError(
         source.file,
         "the base Compose document must declare services",
       )
+    }
+  }
+  for layer, source in sources {
+    if inheritance.documents.get(source.file) is Some(services) {
+      for name in keys(services) {
+        inheritance.append(project, source.file, layer, name, services[name], [
+          (source.file, name),
+        ])
+      }
     }
   }
   project.validate_dependency_conditions()

@@ -174,9 +174,22 @@ Compose can reject a missing `${INNER:?message}` in
 failure while tracing OUTER as the source of the value. Ordinary optional
 references in unused operands do not affect the binding. Policy file keys
 use the literal paths in the YAML.
-The audit rejects duplicate YAML keys, multiple documents, anchors, aliases,
-merge keys, other explicit tags, and Compose `include` and `extends`. The
-MoonBit entry point is `load_compose_yaml`.
+The loader resolves document-local anchors, aliases and plain `<<` mapping
+merges. Explicit keys win, then earlier mappings in a merge list. Reused
+mapping entries retain definition coordinates. Recursive aliases, relocating
+tagged directives by alias, duplicate keys, multiple documents and Compose
+`include` are rejected. Expansion limits are 48 levels, 131072 nodes and
+4194304 code units.
+
+Use `extends: base` within a document or
+`extends: {file: shared.yaml, service: base}` with an explicit library.
+Run `moon run cmd/main -- plan compose.yaml --library shared.yaml`.
+Supply libraries after the stack, once per file, matching labels exactly.
+Library services are not deployment roots. Use sibling filenames without
+directory components when inheriting env files. Parents are applied first
+within each layer, with separate declaration pointers. Cycles and chains
+longer than 32 services fail. Only the audited service fields participate.
+Use `load_compose_yaml` or `load_compose_bundle(sources, libraries~)`.
 [Compose merge rules](https://docs.docker.com/reference/compose-file/merge/)
 
 ### Audit Compose profiles and dependencies

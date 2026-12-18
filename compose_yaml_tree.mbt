@@ -76,9 +76,7 @@ impl @yaml.MarkedEventReceiver for YamlEvents with fn on_event(
       }
       Some("expected a single YAML document")
     }
-    Alias(_) => Some("YAML aliases are outside the audit profile")
-    Scalar(id~, ..) | MappingStart(id~, ..) | SequenceStart(id~, ..) if id != 0 =>
-      Some("YAML anchors are outside the audit profile")
+    Alias(_) => None
     MappingStart(..) | SequenceStart(..) => {
       self.depth += 1
       if self.depth > 48 {
@@ -110,6 +108,8 @@ priv struct YamlCursor {
   file : String
   events : Array[(@yaml.Event, @yaml.Marker)]
   mut index : Int32
+  anchors : Map[Int32, YamlNode]
+  budget : ExpansionBudget
 }
 
 ///|
@@ -140,6 +140,14 @@ fn YamlCursor::node(
   position : ComposePosition,
 ) -> YamlNode raise InputError {
   let (event, mark) = self.next()
+  if event is Alias(id~) {
+    let path = yaml_location(self.file, mark).label()
+    guard self.anchors.get(id) is Some(value) else {
+      raise InputError(path, "recursive or unknown YAML alias")
+    }
+    self.budget.visit(value, path, 0)
+    return value
+  }
   let tag = match event {
     Scalar(tag~, ..) | SequenceStart(tag~, ..) | MappingStart(tag~, ..) => tag
     _ => None
@@ -182,20 +190,39 @@ fn YamlCursor::node(
       while !(self.events.get(self.index) is Some((MappingEnd, _))) {
         let (event, key_mark) = self.next()
         let location = yaml_location(self.file, key_mark).label()
-        guard event is Scalar(value=key, tag~, ..) else {
+        guard event is Scalar(value=key, tag~, id=0, style~) else {
           raise InputError(location, "expected a scalar mapping key")
         }
         guard tag is None else {
           raise InputError(location, "unsupported YAML tag on a mapping key")
         }
-        guard key != "<<" && !fields.contains(key) else {
-          raise InputError(
-            location, "duplicate YAML key or unsupported merge key",
-          )
+        guard !fields.contains(key) else {
+          raise InputError(location, "duplicate YAML key")
+        }
+        if key == "<<" && !(style is Plain) {
+          raise InputError(location, "quoted merge keys are unsupported")
         }
         fields[key] = { mark: key_mark, node: self.node(position.field(key)), }
       }
       self.index += 1
+      if fields.get("<<") is Some(merge) {
+        fields.remove("<<")
+        let path = yaml_location(self.file, merge.mark).label()
+        let inputs = match merge.node.shape {
+          Sequence(items) => items
+          _ => [merge.node]
+        }
+        for input in inputs {
+          guard input.shape is Mapping(defaults) else {
+            raise InputError(path, "expected mapping in YAML merge")
+          }
+          for key, value in defaults {
+            if !fields.contains(key) {
+              fields[key] = value
+            }
+          }
+        }
+      }
       Mapping(fields)
     }
     _ =>
@@ -204,7 +231,13 @@ fn YamlCursor::node(
         "expected a YAML node",
       )
   }
-  { mark, shape, directive, }
+  let result : YamlNode = { mark, shape, directive, }
+  match event {
+    Scalar(id~, ..) | MappingStart(id~, ..) | SequenceStart(id~, ..) if id != 0 =>
+      self.anchors[id] = result
+    _ => ()
+  }
+  result
 }
 
 ///|
@@ -232,8 +265,12 @@ fn read_compose_yaml(source : ComposeSource) -> YamlNode raise InputError {
     file: source.file,
     events: collected.events,
     index: 0,
+    anchors: Map([]),
+    budget: new_budget(),
   }
-  cursor.node(Document)
+  let root = cursor.node(Document)
+  new_budget().visit(root, source.file, 0, allow_tags=true)
+  root
 }
 
 ///|

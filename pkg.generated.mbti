@@ -22,6 +22,8 @@ pub fn inventory_from_host(String, lookup~ : (String) -> String?) -> @json.Json 
 
 pub fn inventory_from_raw_env(String) -> @json.Json raise InputError
 
+pub fn load_compose_bundle(Array[ComposeSource], libraries~ : Array[ComposeSource]) -> YamlProject raise InputError
+
 pub fn load_compose_yaml(Array[ComposeSource]) -> YamlProject raise InputError
 
 pub fn plan_inventory(String) -> InventoryPlan raise InputError

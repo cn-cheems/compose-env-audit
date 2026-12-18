@@ -45,6 +45,20 @@ async fn run_plan(
 
 ///|
 async fn read_yaml_project(paths : ArrayView[String]) -> @audit.YamlProject {
+  let mut end = 0
+  while end < paths.length() && paths[end] != "--library" {
+    end += 1
+  }
+  let libraries = []
+  let mut i = end
+  while i < paths.length() {
+    guard paths[i] == "--library" && paths.get(i + 1) is Some(file) else {
+      raise @audit.InputError("arguments", "expected --library FILE")
+    }
+    libraries.push(@audit.ComposeSource::{ file, text: read_input(file), })
+    i += 2
+  }
+  let paths = paths[:end]
   guard paths.length() >= 1 && paths.length() <= 8 else {
     raise @audit.InputError(
       "arguments", "expected a base YAML path and at most seven overrides",
@@ -54,7 +68,7 @@ async fn read_yaml_project(paths : ArrayView[String]) -> @audit.YamlProject {
   for file in paths {
     sources.push(@audit.ComposeSource::{ file, text: read_input(file), })
   }
-  @audit.load_compose_yaml(sources)
+  @audit.load_compose_bundle(sources, libraries~)
 }
 
 ///|

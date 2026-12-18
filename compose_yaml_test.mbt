@@ -105,7 +105,7 @@ test "YAML rejects ambiguous input without leaking a scalar value and recovers" 
       "include: [shared.yaml]\nservices: {}",
       "services: {api: {profiles: prod}}",
       "services: {api: {extends: lib}}",
-      "services: {api: &api {}, other: *api}",
+      "services: {api: &api {environment: *api}}",
       "services: {api: {environment: !unknown {}}}",
       "services: {api: {env_file: [!reset null]}}",
       "services: {api: {profiles: !override [prod]}}",
