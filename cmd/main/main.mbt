@@ -192,6 +192,12 @@ async fn main {
         println(diff_yaml_usage)
         println(review_yaml_usage)
         println(plan_usage)
+        println(
+          "       compose-env-audit impact NAME [--env-file FILE ...] BASE.yaml [OVERRIDE.yaml ...]",
+        )
+        println(
+          "       compose-env-audit recheck OLD.json NEW.json BASE.yaml [OVERRIDE.yaml ...]",
+        )
         println(assemble_usage)
         println("       compose-env-audit project-env FILE [FILE ...]")
         println(explain_usage)
@@ -229,6 +235,44 @@ async fn main {
         run_diff_yaml(old_policy, new_policy, paths, review_policy=true)
       ["plan", "--host-names", .. paths] => run_plan(paths, names_only=true)
       ["plan", .. paths] => run_plan(paths)
+      ["impact", name, .. paths] => {
+        let mut start = 0
+        let inputs = []
+        while paths.get(start) == Some("--env-file") {
+          guard paths.get(start + 1) is Some(file) else {
+            raise @audit.InputError("arguments", "expected env path")
+          }
+          inputs.push(@audit.ComposeSource::{ file, text: read_input(file), })
+          start += 2
+        }
+        let project = read_yaml_project(paths[start:])
+        let environment = @audit.resolve_project_env(
+          inputs,
+          lookup=@env.get_env_var,
+        )
+        write_document(
+          project.dependency_graph(environment~).impact([name]).stringify(),
+        )
+        0
+      }
+      ["recheck", old, current, .. paths] => {
+        let project = read_yaml_project(paths)
+        let result = project
+          .baseline(read_input(old))
+          .recheck(read_input(current), verify=true)
+        write_document(
+          Json::object({
+            "reused": Json::number(result.reused.to_double()),
+            "evaluated": Json::number(result.evaluated.to_double()),
+            "report": result.report.to_json(),
+          }).stringify(),
+        )
+        if result.report.passed() {
+          0
+        } else {
+          1
+        }
+      }
       ["project-env", first, .. rest] => {
         let sources = [
           @audit.ComposeSource::{ file: first, text: read_input(first), },

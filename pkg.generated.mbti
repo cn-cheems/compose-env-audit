@@ -40,6 +40,11 @@ pub(all) suberror InputError {
 }
 
 // Types and methods
+pub struct AuditBaseline {
+  // private fields
+}
+pub fn AuditBaseline::recheck(Self, String, verify? : Bool) -> Recheck raise InputError
+
 pub struct BindingStep {
   pointer : String
   origin : String
@@ -64,6 +69,14 @@ pub(all) struct ComposeSource {
   text : String
 }
 
+pub struct DependencyGraph {
+  // private fields
+}
+pub fn DependencyGraph::cycles(Self) -> Array[Array[String]]
+pub fn DependencyGraph::dependencies(Self, String) -> Array[String]
+pub fn DependencyGraph::dependents(Self, String) -> Array[String]
+pub fn DependencyGraph::impact(Self, Array[String]) -> @json.Json
+
 pub struct Finding {
   target : String
   service : String
@@ -85,6 +98,12 @@ pub struct ProjectEnvironment {
 pub fn ProjectEnvironment::assemble(Self, YamlProject, String, target~ : String, files~ : Map[String, String?], lookup~ : (String) -> String?) -> String raise InputError
 pub fn ProjectEnvironment::inventory(Self) -> @json.Json
 pub fn ProjectEnvironment::to_json(Self) -> @json.Json
+
+pub struct Recheck {
+  report : SnapshotReport
+  reused : Int32
+  evaluated : Int32
+}
 
 pub struct Report {
   // private fields
@@ -126,7 +145,9 @@ pub struct YamlProject {
   // private fields
 }
 pub fn YamlProject::assemble_policy(Self, String, target~ : String, files~ : Map[String, String?], lookup~ : (String) -> String?) -> String raise InputError
+pub fn YamlProject::baseline(Self, String) -> AuditBaseline raise InputError
 pub fn YamlProject::check(Self, String) -> SnapshotReport raise InputError
+pub fn YamlProject::dependency_graph(Self, environment? : ProjectEnvironment) -> DependencyGraph raise InputError
 pub fn YamlProject::env_file_paths(Self, String, target~ : String) -> Array[String] raise InputError
 pub fn YamlProject::explain_binding(Self, String, target~ : String, service~ : String, key~ : String) -> YamlBindingTrace raise InputError
 pub fn YamlProject::findings_json(Self, Array[Finding]) -> @json.Json

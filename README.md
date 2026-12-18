@@ -85,6 +85,32 @@ used by the deployment. The library equivalents are `resolve_project_env` and
 `ProjectEnvironment::assemble`. Supply at most 32 files, 4 Mi code units total
 and 4096 distinct project names.
 
+## Trace a rotation and verify its impact
+
+```console
+moon run cmd/main -- impact SOURCE_PASSWORD --env-file examples/nextcloud/rotation.env examples/nextcloud/compose.yaml
+moon run cmd/main -- recheck examples/nextcloud/yaml-policy.json examples/nextcloud/rotation-policy.json examples/nextcloud/compose.yaml examples/nextcloud/compose.production.yaml
+```
+
+The first command follows SOURCE_PASSWORD through DB_PASSWORD to container
+bindings. In MoonBit call `project.dependency_graph(environment~)`, then
+`dependencies(name)`, `dependents(name)`, `cycles()` or `impact(names)`.
+The graph records project dotenv reads observed in this evaluation, including
+shadowed assignments. Rebuild it after branch changes. Cycles group mutually
+referencing names and do not imply infinite evaluation. The predecessor map
+gives one shortest route. YAML uses are potential across all profiles, with
+conditions and locations. Service file contents are outside this name graph.
+
+The second command changes only production's rotated key. It checks the
+incremental result against a full evaluation. For repeated library checks,
+keep `project.baseline(old_policy)` and call `baseline.recheck(new_policy,
+verify=true)`. The default library mode omits the verification pass.
+Counts cover the incremental pass only, including interpolation checks on
+inactive services. Supply freshly assembled policies after source changes.
+A baseline belongs to one immutable YAML stack. Selection or requirement
+changes invalidate affected targets. Otherwise changes to referenced host
+states or effective file inventories invalidate individual services.
+
 ## Supply your own deployment inventories
 
 Use strict UTF-8 JSON with a Compose `services` object. The audited fields are

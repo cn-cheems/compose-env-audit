@@ -530,6 +530,7 @@ fn check_snapshot(
   targets : Map[String, Target],
   required : Map[String, Array[String]],
   select? : (String, Target) -> Array[String] raise InputError,
+  reuse? : (String, String) -> Array[Finding]?,
 ) -> Array[Finding] raise InputError {
   let findings = []
   for target in keys(targets) {
@@ -544,6 +545,10 @@ fn check_snapshot(
       let active = Map::from_array(selected.map(name => (name, true)))
       for name in keys(services) {
         if !active.contains(name) {
+          if reuse is Some(fetch) && fetch(target, name) is Some(cached) {
+            findings.append(cached)
+            continue
+          }
           let _ = resolve_bindings(
             services[name],
             inventory,
@@ -566,6 +571,10 @@ fn check_snapshot(
           pointer: root,
           code: "missing-service",
         })
+        continue
+      }
+      if reuse is Some(fetch) && fetch(target, service) is Some(cached) {
+        findings.append(cached)
         continue
       }
       let (state, origins) = resolve_bindings(
