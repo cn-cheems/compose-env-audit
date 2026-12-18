@@ -26,6 +26,8 @@ pub fn load_compose_yaml(Array[ComposeSource]) -> YamlProject raise InputError
 
 pub fn plan_inventory(String) -> InventoryPlan raise InputError
 
+pub fn resolve_project_env(Array[ComposeSource], lookup~ : (String) -> String?, names? : Array[String]) -> ProjectEnvironment raise InputError
+
 pub fn review_yaml_policy(YamlProject, YamlProject, before_policy~ : String, after_policy~ : String) -> YamlPolicyReview raise InputError
 
 pub fn set_inventory(String, String, target~ : String, env_file? : String) -> String raise InputError
@@ -74,6 +76,13 @@ pub struct InventoryPlan {
 }
 pub fn InventoryPlan::host_names_json(Self) -> @json.Json
 pub fn InventoryPlan::to_json(Self) -> @json.Json
+
+pub struct ProjectEnvironment {
+  // private fields
+}
+pub fn ProjectEnvironment::assemble(Self, YamlProject, String, target~ : String, files~ : Map[String, String?], lookup~ : (String) -> String?) -> String raise InputError
+pub fn ProjectEnvironment::inventory(Self) -> @json.Json
+pub fn ProjectEnvironment::to_json(Self) -> @json.Json
 
 pub struct Report {
   // private fields

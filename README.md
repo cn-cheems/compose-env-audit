@@ -68,6 +68,23 @@ The first run identifies missing production bindings. The second passes with
 the corrected inventory. MoonBit callers can use `audit_snapshot` to obtain a
 `SnapshotReport`.
 
+## Resolve project environment files
+
+```console
+moon run cmd/main -- project-env .env .env.prod
+moon run cmd/main -- assemble-yaml policy.json prod --env-file .env --env-file .env.prod compose.yaml
+```
+
+Pass project files explicitly in order. Later assignments win, but a shell
+variable (even an empty one) takes precedence. No implicit file discovery.
+Project files use the default dotenv syntax described below. They provide
+interpolation inputs, distinct from service env_file declarations. The first
+command reports states, declaration lines, actual reads and shadowed entries.
+It only looks up declared or referenced names. The second also captures names
+used by the deployment. The library equivalents are `resolve_project_env` and
+`ProjectEnvironment::assemble`. Supply at most 32 files, 4 Mi code units total
+and 4096 distinct project names.
+
 ## Supply your own deployment inventories
 
 Use strict UTF-8 JSON with a Compose `services` object. The audited fields are

@@ -193,6 +193,7 @@ async fn main {
         println(review_yaml_usage)
         println(plan_usage)
         println(assemble_usage)
+        println("       compose-env-audit project-env FILE [FILE ...]")
         println(explain_usage)
         println(explain_yaml_usage)
         println(raw_env_usage)
@@ -228,6 +229,20 @@ async fn main {
         run_diff_yaml(old_policy, new_policy, paths, review_policy=true)
       ["plan", "--host-names", .. paths] => run_plan(paths, names_only=true)
       ["plan", .. paths] => run_plan(paths)
+      ["project-env", first, .. rest] => {
+        let sources = [
+          @audit.ComposeSource::{ file: first, text: read_input(first), },
+        ]
+        for file in rest {
+          sources.push(@audit.ComposeSource::{ file, text: read_input(file), })
+        }
+        write_document(
+          @audit.resolve_project_env(sources, lookup=@env.get_env_var)
+          .to_json()
+          .stringify(),
+        )
+        0
+      }
       ["assemble-yaml", policy, target, .. paths] =>
         run_assemble_yaml(policy, target, paths)
       [before, after, policy, .. options] =>

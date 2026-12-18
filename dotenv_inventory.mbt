@@ -170,6 +170,7 @@ fn read_default_env(
   text : String,
   scope : (String) -> State,
   prior : Map[String, State],
+  record? : (String, Int32, State, Array[String]) -> Unit,
 ) -> Map[String, State] raise InputError {
   guard text.length() <= 1048576 else {
     raise InputError("env-file", "document exceeds 1048576 code units")
@@ -199,7 +200,8 @@ fn read_default_env(
     if cursor.index == cursor.chars.length() {
       break
     }
-    let location = "env-file/line/" + cursor.line.to_string()
+    let line = cursor.line
+    let location = "env-file/line/" + line.to_string()
     let mut key = cursor.name()
     if key == "export" && (cursor.peek() == ' ' || cursor.peek() == '\t') {
       cursor.skip_spaces()
@@ -211,7 +213,11 @@ fn read_default_env(
       )
     }
     cursor.skip_spaces()
+    let reads = []
     let lookup = name => {
+      if record is Some(_) {
+        reads.push(name)
+      }
       match scope(name) {
         Missing =>
           bindings.get(name).unwrap_or(prior.get(name).unwrap_or(Missing))
@@ -228,6 +234,9 @@ fn read_default_env(
         raise InputError(
           location, "expected an assignment delimiter or end of line",
         )
+    }
+    if record is Some(save) {
+      save(key, line, state, reads)
     }
     bindings[key] = state
   }
