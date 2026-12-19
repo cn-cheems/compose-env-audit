@@ -1,0 +1,6 @@
+{
+  "rules": [
+    {"id":"production-password","target":"production","service":"db","key":"POSTGRES_PASSWORD","require":"nonempty","forbid_literal":true,"forbid_default":true},
+    {"id":"review-fallback","service":"nc","key":"POSTGRES_*","forbid_default":true,"severity":"warning"}
+  ]
+}

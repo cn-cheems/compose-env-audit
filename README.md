@@ -111,6 +111,37 @@ A baseline belongs to one immutable YAML stack. Selection or requirement
 changes invalidate affected targets. Otherwise changes to referenced host
 states or effective file inventories invalidate individual services.
 
+## Check deployment rules
+
+```console
+moon run cmd/main -- rules examples/nextcloud/yaml-policy.json examples/nextcloud/rules.json examples/nextcloud/compose.yaml
+```
+
+Use `project.check_rules(policy, parse_rules(text))`. The example emits two
+warnings and passes. Adding the production override introduces errors.
+Existing audit findings always block. Only rule violations with
+`severity: "warning"` are advisory. The default severity is `error`.
+
+Supply 1–256 rules, each with a unique id and a key. Target and service
+default to `*`. Each selector accepts an exact name or a trailing wildcard.
+Exact keys check absent bindings too. Wildcards select known bindings and
+policy-required keys. A selector matching nothing across the deployment fails.
+Combine any of these constraints on the winning binding.
+
+- `require` accepts `nonempty` or `absent`. An empty value is still present.
+- `if_nonempty` names another container key that activates the checks.
+- `conflicts_with` prohibits both named keys being nonempty.
+- `forbid_source` rejects a declaration of kind `host` (bare pass-through),
+  `environment` (inline assignment including interpolation) or `env-file`.
+- `forbid_literal` checks literal content in active inline value branches.
+  `forbid_default` rejects inline default operators even when unused.
+  Neither inspects values inside redacted inventories.
+
+Unknown fields, duplicate IDs, active contradictory presence constraints,
+mutually exclusive required keys and required keys with all three sources
+prohibited are input errors (exit 2). Contradictions are evaluated per
+selected service in this snapshot. No values appear in diagnostics.
+
 ## Supply your own deployment inventories
 
 Use strict UTF-8 JSON with a Compose `services` object. The audited fields are

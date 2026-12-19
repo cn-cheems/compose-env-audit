@@ -26,6 +26,8 @@ pub fn load_compose_bundle(Array[ComposeSource], libraries~ : Array[ComposeSourc
 
 pub fn load_compose_yaml(Array[ComposeSource]) -> YamlProject raise InputError
 
+pub fn parse_rules(String) -> RuleSet raise InputError
+
 pub fn plan_inventory(String) -> InventoryPlan raise InputError
 
 pub fn resolve_project_env(Array[ComposeSource], lookup~ : (String) -> String?, names? : Array[String]) -> ProjectEnvironment raise InputError
@@ -116,6 +118,16 @@ pub fn Report::resolved(Self) -> Array[Finding]
 pub fn Report::to_delta_json(Self) -> @json.Json
 pub fn Report::to_json(Self) -> @json.Json
 
+pub struct RuleReport {
+  // private fields
+}
+pub fn RuleReport::passed(Self) -> Bool
+pub fn RuleReport::to_json(Self) -> @json.Json
+
+pub struct RuleSet {
+  // private fields
+}
+
 pub struct SnapshotReport {
   // private fields
 }
@@ -147,6 +159,7 @@ pub struct YamlProject {
 pub fn YamlProject::assemble_policy(Self, String, target~ : String, files~ : Map[String, String?], lookup~ : (String) -> String?) -> String raise InputError
 pub fn YamlProject::baseline(Self, String) -> AuditBaseline raise InputError
 pub fn YamlProject::check(Self, String) -> SnapshotReport raise InputError
+pub fn YamlProject::check_rules(Self, String, RuleSet) -> RuleReport raise InputError
 pub fn YamlProject::dependency_graph(Self, environment? : ProjectEnvironment) -> DependencyGraph raise InputError
 pub fn YamlProject::env_file_paths(Self, String, target~ : String) -> Array[String] raise InputError
 pub fn YamlProject::explain_binding(Self, String, target~ : String, service~ : String, key~ : String) -> YamlBindingTrace raise InputError
