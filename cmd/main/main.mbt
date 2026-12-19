@@ -193,6 +193,9 @@ async fn main {
         println(review_yaml_usage)
         println(plan_usage)
         println(
+          "       compose-env-audit simulate POLICY.json SCENARIO.json [--rules FILE] BASE.yaml [OVERRIDE.yaml ...]",
+        )
+        println(
           "       compose-env-audit matrix POLICY.json [--reference NAME] [--allow FILE] BASE.yaml [OVERRIDE.yaml ...]",
         )
         println(
@@ -241,6 +244,24 @@ async fn main {
         run_diff_yaml(old_policy, new_policy, paths, review_policy=true)
       ["plan", "--host-names", .. paths] => run_plan(paths, names_only=true)
       ["plan", .. paths] => run_plan(paths)
+      ["simulate", policy, scenario, .. paths] => {
+        let (paths, rules) = match paths {
+          ["--rules", file, .. rest] =>
+            (rest, Some(@audit.parse_rules(read_input(file))))
+          _ => (paths, None)
+        }
+        let report = read_yaml_project(paths).simulate(
+          read_input(policy),
+          read_input(scenario),
+          rules?,
+        )
+        write_document(report.to_json().stringify())
+        if report.passed() {
+          0
+        } else {
+          1
+        }
+      }
       ["matrix", policy, .. paths] => run_matrix(policy, paths)
       ["rules", policy, rules, .. paths] => {
         let report = read_yaml_project(paths).check_rules(

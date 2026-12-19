@@ -163,6 +163,28 @@ Use one exact entry per dimension (`state`, `source`, `default`, `literal`,
 or `scope` without a key). Allowed changes remain visible. Unknown, duplicate
 or stale entries are errors. Exceptions never waive audit findings.
 
+## Simulate an inventory outage
+
+```console
+moon run cmd/main -- simulate examples/nextcloud/rotation-policy.json examples/nextcloud/outage.json examples/nextcloud/compose.yaml examples/nextcloud/compose.production.yaml
+```
+
+Removing the production rotation input leaves the database password empty
+at line 4 of the override (exit 1). The report compares effective bindings
+and partitions findings into introduced, persisting and resolved. Pass
+`--rules FILE` immediately after the scenario to evaluate custom rules on
+both snapshots. The exit status follows the simulated deployment, including
+pre-existing failures. The MoonBit entry point is
+`project.simulate(policy, scenario, rules~)`.
+
+A scenario contains 1–256 simultaneous changes. Each object requires
+`target`, `op` and either `name` for host `unset` or `empty`, or `file`
+for `remove-file` with the exact policy path. Unknown inputs, duplicate writes
+and operations on already absent inputs are rejected. The command changes
+only an in-memory copy of effective inventories. It neither modifies the
+deployment nor re-expands source files. To model upstream dotenv changes,
+reassemble the affected inventories before comparison.
+
 ## Supply your own deployment inventories
 
 Use strict UTF-8 JSON with a Compose `services` object. The audited fields are

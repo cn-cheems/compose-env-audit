@@ -135,6 +135,13 @@ pub struct RuleSet {
   // private fields
 }
 
+pub struct Simulation {
+  delta : Report
+  // private fields
+}
+pub fn Simulation::passed(Self) -> Bool
+pub fn Simulation::to_json(Self) -> @json.Json
+
 pub struct SnapshotReport {
   // private fields
 }
@@ -174,6 +181,7 @@ pub fn YamlProject::findings_json(Self, Array[Finding]) -> @json.Json
 pub fn YamlProject::inventory_plan(Self) -> InventoryPlan raise InputError
 pub fn YamlProject::location(Self, String) -> SourceLocation?
 pub fn YamlProject::matrix(Self, String, reference? : String, allow? : String) -> MatrixReport raise InputError
+pub fn YamlProject::simulate(Self, String, String, rules? : RuleSet) -> Simulation raise InputError
 
 // Type aliases
 
