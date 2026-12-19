@@ -94,6 +94,13 @@ pub struct InventoryPlan {
 pub fn InventoryPlan::host_names_json(Self) -> @json.Json
 pub fn InventoryPlan::to_json(Self) -> @json.Json
 
+pub struct MatrixReport {
+  unexpected : Int32
+  // private fields
+}
+pub fn MatrixReport::passed(Self) -> Bool
+pub fn MatrixReport::to_json(Self) -> @json.Json
+
 pub struct ProjectEnvironment {
   // private fields
 }
@@ -166,6 +173,7 @@ pub fn YamlProject::explain_binding(Self, String, target~ : String, service~ : S
 pub fn YamlProject::findings_json(Self, Array[Finding]) -> @json.Json
 pub fn YamlProject::inventory_plan(Self) -> InventoryPlan raise InputError
 pub fn YamlProject::location(Self, String) -> SourceLocation?
+pub fn YamlProject::matrix(Self, String, reference? : String, allow? : String) -> MatrixReport raise InputError
 
 // Type aliases
 

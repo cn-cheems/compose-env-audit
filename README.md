@@ -142,6 +142,27 @@ mutually exclusive required keys and required keys with all three sources
 prohibited are input errors (exit 2). Contradictions are evaluated per
 selected service in this snapshot. No values appear in diagnostics.
 
+## Compare deployment environments
+
+```console
+moon run cmd/main -- matrix examples/nextcloud/yaml-policy.json --reference staging examples/nextcloud/compose.yaml examples/nextcloud/compose.production.yaml
+```
+
+Production's database password differs in state and default use (exit 1).
+Use `project.matrix(policy, reference="staging", allow=exceptions)`. The
+default reference is the lexically first target. The matrix lists effective
+bindings by service and target, with null for a service outside deployment
+scope. Comparisons cover availability, source (origin, declaration or names
+consulted), default use and active literal presence. They cannot distinguish
+two different secret values with identical metadata.
+
+Pass `--allow FILE` after the reference option for intentional differences.
+The file is a JSON array, for example
+`[{"target":"dev","service":"api","key":"MODE","dimension":"default"}]`.
+Use one exact entry per dimension (`state`, `source`, `default`, `literal`,
+or `scope` without a key). Allowed changes remain visible. Unknown, duplicate
+or stale entries are errors. Exceptions never waive audit findings.
+
 ## Supply your own deployment inventories
 
 Use strict UTF-8 JSON with a Compose `services` object. The audited fields are
