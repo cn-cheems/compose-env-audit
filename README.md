@@ -18,9 +18,13 @@ extracted preview directory. On Windows replace `./compose-env-audit` with
 ```console
 tar -xzf compose-env-audit.tar.gz
 ./compose-env-audit check examples/nextcloud/after.json examples/nextcloud/fixed-policy.json
+./compose-env-audit simulate examples/nextcloud/rotation-policy.json examples/nextcloud/outage.json examples/nextcloud/compose.yaml examples/nextcloud/compose.production.yaml
 ```
 
-Each preview includes the executable, the sample policy and Compose inputs,
+The check passes. The simulation intentionally exits 1 and reports an empty
+production password. Use the executable in place of `moon run cmd/main --`
+for the rules, matrix, impact and recheck walkthroughs below. Other examples
+require the source checkout. Each preview includes the executable, policies,
 and the Apache-2.0 license. CI runs the packaged executable on its build
 platform before uploading it. Users building locally can run
 `moon run --deny-warn scripts/package.mbtx -- Linux` from the repository root.

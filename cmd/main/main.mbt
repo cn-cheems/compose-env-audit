@@ -208,6 +208,9 @@ async fn main {
           "       compose-env-audit recheck OLD.json NEW.json BASE.yaml [OVERRIDE.yaml ...]",
         )
         println(assemble_usage)
+        println(
+          "       Append --library FILE per explicit extends source after each YAML stack.",
+        )
         println("       compose-env-audit project-env FILE [FILE ...]")
         println(explain_usage)
         println(explain_yaml_usage)

@@ -69,6 +69,8 @@ async fn main {
     "LICENSE", "README.md", "examples/nextcloud/before.json", "examples/nextcloud/after.json",
     "examples/nextcloud/policy.json", "examples/nextcloud/fixed-policy.json", "examples/nextcloud/compose.yaml",
     "examples/nextcloud/compose.production.yaml", "examples/nextcloud/yaml-policy.json",
+    "examples/nextcloud/rotation.env", "examples/nextcloud/rotation-policy.json",
+    "examples/nextcloud/outage.json", "examples/nextcloud/rules.json",
   ]
   let archive = "_build/preview/compose-env-audit.tar.gz"
   let archive_args = ["-czf", archive, "-C", folder, name]
@@ -97,6 +99,33 @@ async fn main {
   guard yaml.exit_code() == 1 &&
     yaml.stdout().contains("compose.production.yaml\",\"line\":4,") else {
     fail("preview did not locate the YAML override regression")
+  }
+  for
+    (action, inputs, code, marker) in [
+      ("rules", ["yaml-policy.json", "rules.json"], 0, "default-declared"),
+      ("matrix", ["yaml-policy.json"], 1, "deployment-matrix"),
+      (
+        "simulate",
+        ["rotation-policy.json", "outage.json"],
+        1,
+        "empty-container-binding",
+      ),
+      (
+        "recheck",
+        ["yaml-policy.json", "rotation-policy.json"],
+        0,
+        "\"reused\":3",
+      ),
+    ] {
+    let args = [action] + inputs.map(file => example + file)
+    args.push(example + "compose.yaml")
+    if action != "rules" {
+      args.push(example + "compose.production.yaml")
+    }
+    let result = @shell.Cmd("./" + extracted + "/" + name, args).output()
+    guard result.exit_code() == code && result.stdout().contains(marker) else {
+      fail("unexpected preview result for " + action)
+    }
   }
   println("Verified native preview: " + archive)
 }

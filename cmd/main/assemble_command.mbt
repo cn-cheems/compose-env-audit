@@ -1,5 +1,5 @@
 ///|
-let assemble_usage : String = "       compose-env-audit assemble-yaml POLICY.json TARGET BASE.yaml [OVERRIDE.yaml ...]"
+let assemble_usage : String = "       compose-env-audit assemble-yaml POLICY.json TARGET [--env-file FILE ...] BASE.yaml [OVERRIDE.yaml ...]"
 
 ///|
 async fn read_assembly_env(path : String) -> String? {
