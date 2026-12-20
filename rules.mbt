@@ -127,6 +127,9 @@ pub fn YamlProject::check_rules(
           }
           let cell = cells.get(key).unwrap_or(absent_binding(service))
           for check in rule.checks {
+            if check is Exclusive(peer) && peer == key {
+              continue
+            }
             if !rule.warning {
               match check {
                 NonEmpty => obligations.must[key] = rule.id

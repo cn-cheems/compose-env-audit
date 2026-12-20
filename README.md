@@ -524,6 +524,10 @@ Add `--delta` to review the full change in findings. This selects JSON version
 2 with `introduced`, `persisting` and `resolved` lists. Resolved findings use
 baseline pointers. The other two lists use candidate pointers. A declaration
 moving to another position does not by itself change finding identity.
+Each occurrence matches at most once. Matches at unchanged locations take
+priority over moved occurrences. A new duplicate is a regression.
+YAML policy review treats deletion of a previously selected service as
+unavailable baseline coverage, even without explicit service requirements.
 
 ```console
 moon run cmd/main -- examples/nextcloud/after.json examples/nextcloud/after.json examples/nextcloud/fixed-policy.json --delta --before-policy examples/nextcloud/policy.json

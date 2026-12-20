@@ -114,7 +114,16 @@ fn unavailable_baseline_inputs(
   let services = project.selected_services(target, inventory)
   let active = Map::from_array(services.map(name => (name, true)))
   for name in earlier.selected_services(target, inventory) {
-    if project.services.contains(name) && !active.contains(name) {
+    if earlier.services.contains(name) && !project.services.contains(name) {
+      missing.push({
+        target,
+        service: name,
+        key: "",
+        source_key: "",
+        pointer: "/services/" + name,
+        code: "baseline-service-removed",
+      })
+    } else if project.services.contains(name) && !active.contains(name) {
       let profile_pointer = "/services/" + name + "/profiles"
       let pointer = if project.locations.contains(profile_pointer) {
         profile_pointer
@@ -268,14 +277,10 @@ pub fn review_yaml_policy(
     replay_unavailable.length() + replay_findings.length() <= 20000 else {
     raise InputError("policy-review", "report exceeds the 20000 item limit")
   }
-  let known = Map::from_array(
-    (old_findings + delta.introduced).map(finding => {
-      (finding_identity(finding), true)
-    }),
-  )
-  let replay_introduced = replay_findings.filter(finding => {
-    !known.contains(finding_identity(finding))
-  })
+  let replay_introduced = compare_snapshots(
+      old_findings + delta.introduced,
+      replay_findings,
+    ).introduced
   let (resolved, unverified) = review_resolutions(
     delta.resolved,
     new_findings,

@@ -686,23 +686,49 @@ fn compare_snapshots(
   previous : Array[Finding],
   candidate : Array[Finding],
 ) -> Report {
-  let known = Map::from_array(
-    previous.map(finding => (finding_identity(finding), true)),
-  )
-  let active : Map[String, Bool] = Map([])
+  // Match identical locations first, then consume moved occurrences once.
+  // A second declaration of an existing issue must still fail regression gates.
+  let prior = previous.map(finding_identity)
+  let current = candidate.map(finding_identity)
+  let used = Array::make(previous.length(), false)
+  let matched = Array::make(candidate.length(), false)
+  for exact in [true, false] {
+    let pool : Map[(String, String), Array[Int32]] = Map([])
+    for i = previous.length() - 1; i >= 0; i = i - 1 {
+      if used[i] {
+        continue
+      }
+      let key = (prior[i], if exact { previous[i].pointer } else { "" })
+      if !pool.contains(key) {
+        pool[key] = []
+      }
+      pool[key].push(i)
+    }
+    for i, finding in candidate {
+      if matched[i] {
+        continue
+      }
+      let key = (current[i], if exact { finding.pointer } else { "" })
+      if pool.get(key) is Some(indices) && indices.pop() is Some(index) {
+        used[index] = true
+        matched[i] = true
+      }
+    }
+  }
   let introduced = []
   let persisting = []
-  for finding in candidate {
-    let key = finding_identity(finding)
-    active[key] = true
-    if known.contains(key) {
+  let resolved = []
+  for i, finding in candidate {
+    if matched[i] {
       persisting.push(finding)
     } else {
       introduced.push(finding)
     }
   }
-  let resolved = previous.filter(finding => {
-    !active.contains(finding_identity(finding))
-  })
+  for i, finding in previous {
+    if !used[i] {
+      resolved.push(finding)
+    }
+  }
   { candidate, introduced, persisting, resolved, }
 }
