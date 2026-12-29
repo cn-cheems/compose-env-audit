@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'">
+<title>ComposeEnvAudit · 变量追踪</title>
+<link rel="stylesheet" href="./style.css">
+<header><strong>ComposeEnvAudit</strong><span>MoonBit / Wasm-GC</span></header>
+<main>
+<h1>移除一个变量，哪些服务会受影响？</h1>
+<p>示例模拟移除 CI_KEY。修改下方输入，再运行模拟。计算在浏览器内完成，建议使用虚构值。</p>
+<div class="columns">
+<section>
+<h2>部署输入 <button id="reset">恢复示例</button></h2>
+<label>目标 <input id="target" value="prod" spellcheck="false"></label>
+<label>Compose YAML<textarea id="yaml" rows="5"></textarea></label>
+<label>源文件与环境状态 · JSON<textarea id="inputs" rows="13"></textarea></label>
+<details><summary>策略 · JSON</summary><textarea aria-label="策略" id="policy" rows="10"></textarea></details>
+<label>模拟操作 · JSON<textarea id="fault" rows="5"></textarea></label>
+<div><button id="trace" disabled>仅追踪</button> <button class="primary" id="run" disabled>运行模拟 ↗</button></div>
+</section>
+<section aria-live="polite">
+<h2>分析结果 <button id="save" disabled>导出 JSON</button></h2>
+<p id="status">正在加载本地计算模块…</p>
+<div id="changes"></div>
+<div id="graph"></div>
+<details><summary>完整报告</summary><pre id="result"></pre></details>
+</section>
+</div>
+<footer>导出内容含变量名与文件位置。状态相同无法证明值相同。 <a href="https://github.com/cn-cheems/compose-env-audit">使用文档 ↗</a></footer>
+</main>
+<script type="module" src="./app.mjs"></script>
+</html>

@@ -207,7 +207,12 @@ fn source_inputs(text : String) -> SourceInputs raise InputError {
   for value in sources {
     let entry = object(value, "inputs/project")
     let file = field_string(entry, "file", "inputs/project")
-    check_label(file, "inputs/project/file")
+    guard file.length() <= 512 &&
+      file.iter().all(ch => ch >= ' ' && ch != '\u{7f}') else {
+      raise InputError(
+        "inputs/project/file", "expected up to 512 code units without ASCII controls",
+      )
+    }
     guard !names.contains(file) &&
       entry.length() == 2 &&
       entry.get("text") is Some(String(text)) else {

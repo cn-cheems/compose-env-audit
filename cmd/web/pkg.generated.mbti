@@ -1,0 +1,19 @@
+// Generated file, DON'T EDIT IT
+package "cn-cheems/compose-env-audit/cmd/web"
+
+// Values
+pub fn append(Int32, Int32) -> Unit
+
+pub fn byte_at(Int32) -> Int32
+
+pub fn reset() -> Unit
+
+pub fn run() -> Int32
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

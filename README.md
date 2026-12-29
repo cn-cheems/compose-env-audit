@@ -5,6 +5,11 @@ the deployment target, service, container key, referenced host key and declarati
 pointer. Reviewers can see both the candidate findings and the ones introduced
 by the change. Policy inventories record names and availability states.
 
+[Open the interactive playground](https://cn-cheems.github.io/compose-env-audit/)
+in a browser supporting Wasm-GC. Edit one YAML document, policy, target,
+snapshot and fault. The page downloads the module and example, then processes
+edits locally. Exported JSON includes names and paths. Use synthetic inputs.
+
 ## Trace and replay source files
 
 From a checkout, run these commands after `moon update`:

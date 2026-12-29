@@ -386,6 +386,7 @@ async fn main {
   @shell.Cmd("moon", ["info", "--target", "all"]).run()
   @shell.Cmd("git", [
     "diff", "--exit-code", "--", "pkg.generated.mbti", "cmd/main/pkg.generated.mbti",
+    "cmd/web/pkg.generated.mbti",
   ]).run()
   @shell.Cmd("moon", ["check", "--target", "all", "--deny-warn"]).run()
   verify_pr_audit()

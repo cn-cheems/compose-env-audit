@@ -1,0 +1,8 @@
+import {
+  "cn-cheems/compose-env-audit" @audit,
+  "moonbitlang/core/encoding/utf8",
+}
+
+supported_targets = "+wasm+wasm-gc"
+
+pkgtype(kind: "foreign_library")
