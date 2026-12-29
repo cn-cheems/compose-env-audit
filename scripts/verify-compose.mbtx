@@ -254,6 +254,77 @@ async fn verify_load_checks(command : String, prefix : Array[String]) -> Unit {
 }
 
 ///|
+async fn verify_replay(command : String, prefix : Array[String]) -> Unit {
+  let dir = "examples/replay/"
+  let scratch = @fs.tmpdir(prefix="compose-replay-")
+  defer @fs.rmdir(scratch)
+  let yaml = scratch + "/compose.yaml"
+  @fs.write_file(yaml, @fs.read_file(dir + "compose.yaml"))
+  defer @fs.remove(yaml)
+  guard @json.parse(@fs.read_file(dir + "inputs.json").text())
+    is {
+      "files": { "base.env": String(base), "app.env": String(app), .. },
+      "project": [{ "text": String(project), .. }],
+      ..
+    } else {
+    fail("invalid replay sample")
+  }
+  @fs.write_file(scratch + "/base.env", base)
+  defer @fs.remove(scratch + "/base.env")
+  @fs.write_file(scratch + "/app.env", app)
+  defer @fs.remove(scratch + "/app.env")
+  let dotenv = scratch + "/project.env"
+  @fs.write_file(dotenv, project)
+  defer @fs.remove(dotenv)
+  let audit = @shell.Cmd("moon", [
+    "run",
+    "--target",
+    "wasm",
+    "cmd/main",
+    "--",
+    "simulate-sources",
+    dir + "policy.json",
+    "prod",
+    dir + "inputs.json",
+    dir + "fault.json",
+    dir + "compose.yaml",
+  ]).output()
+  guard audit.exit_code() == 1 &&
+    @json.parse(audit.stdout()) is { "changes": Array(changes), .. } &&
+    changes.length() == 2 else {
+    fail("expected two changed bindings")
+  }
+  for (phase, env) in [("before", { "CI_KEY": "fixture" }), ("after", {})] {
+    let rendered = @shell.Cmd(
+      command,
+      prefix + ["--env-file", dotenv, "-f", yaml, "config", "--format", "json"],
+      env~,
+    ).output()
+    guard rendered.exit_code() == 0 &&
+      @json.parse(rendered.stdout())
+      is {
+        "services": { "api": { "environment": Object(values), .. }, .. },
+        ..
+      } else {
+      fail("could not render replay sample")
+    }
+    for change in changes {
+      guard change is Object(row) &&
+        row.get("key") is Some(String(key)) &&
+        row.get(phase) is Some({ "state": String(state), .. }) &&
+        values.get(key) is Some(String(value)) else {
+        fail("invalid replay binding")
+      }
+      let expected = if value == "" { "empty" } else { "nonempty" }
+      guard state == expected else {
+        fail("replay differs from Compose for " + phase + " " + key)
+      }
+    }
+  }
+  println("Replay agrees with Compose before and after removing CI_KEY")
+}
+
+///|
 async fn main {
   let (command, prefix) = match @env.args()[1:] {
     [] => ("docker", ["compose"])
@@ -343,6 +414,7 @@ async fn main {
     fail("the audit did not flag the shadowed required expression")
   }
   println("Docker Compose parity verified for the Nextcloud YAML layers")
+  verify_replay(command, prefix)
   verify_dotenv(command, prefix)
   println("Docker Compose parity verified for the default env-file fixture")
   verify_compose_options(command, prefix)
