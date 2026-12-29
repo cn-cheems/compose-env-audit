@@ -391,6 +391,7 @@ async fn main {
   verify_pr_audit()
   for target in ["wasm", "wasm-gc", "js", "native"] {
     @shell.Cmd("moon", ["test", "--target", target, "--deny-warn"]).run()
+    @shell.Cmd("moon", ["test", "--release", "--target", target, "--deny-warn"]).run()
   }
   for target in ["wasm", "native"] {
     verify_yaml_workflow(target)

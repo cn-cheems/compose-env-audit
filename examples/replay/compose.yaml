@@ -1,0 +1,4 @@
+services:
+  api:
+    image: example/api
+    env_file: [base.env, app.env]

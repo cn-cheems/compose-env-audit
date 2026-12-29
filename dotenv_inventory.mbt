@@ -171,6 +171,7 @@ fn read_default_env(
   scope : (String) -> State,
   prior : Map[String, State],
   record? : (String, Int32, State, Array[String]) -> Unit,
+  span? : (String, Int32, Int32) -> Unit,
 ) -> Map[String, State] raise InputError {
   guard text.length() <= 1048576 else {
     raise InputError("env-file", "document exceeds 1048576 code units")
@@ -237,6 +238,9 @@ fn read_default_env(
     }
     if record is Some(save) {
       save(key, line, state, reads)
+    }
+    if span is Some(note) {
+      note(key, line, cursor.line)
     }
     bindings[key] = state
   }

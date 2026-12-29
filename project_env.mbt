@@ -40,6 +40,16 @@ pub fn resolve_project_env(
   lookup~ : (String) -> String?,
   names~ : Array[String] = [],
 ) -> ProjectEnvironment raise InputError {
+  resolve_inputs(sources, lookup, names, None)
+}
+
+///|
+fn resolve_inputs(
+  sources : Array[ComposeSource],
+  lookup : (String) -> String?,
+  names : Array[String],
+  trace : SourceBuilder?,
+) -> ProjectEnvironment raise InputError {
   guard sources.length() <= 32 && names.length() <= 4096 else {
     raise InputError(
       "project", "expected at most 32 files and 4096 requested names",
@@ -70,18 +80,26 @@ pub fn resolve_project_env(
         "project", "expected named files totaling at most 4194304 code units",
       )
     }
-    let fragment = read_default_env(source.text, capture, states, record=(
-      key,
-      line,
-      state,
-      reads,
-    ) => {
-      let _ = capture(key)
-      if !history.contains(key) {
-        history[key] = []
-      }
-      history[key].push({ file: source.file, line, state, reads, })
-    }) catch {
+    let fragment = read_default_env(
+      source.text,
+      capture,
+      states,
+      span=(key, start, end) => {
+        if trace is Some(t) {
+          t.span("project", source.file, key, start, end)
+        }
+      },
+      record=(key, line, state, reads) => {
+        let _ = capture(key)
+        if !history.contains(key) {
+          history[key] = []
+        }
+        history[key].push({ file: source.file, line, state, reads, })
+        if trace is Some(t) {
+          t.project_entry(source.file, key, line, state, reads)
+        }
+      },
+    ) catch {
       InputError(path, msg) => raise InputError(source.file + "/" + path, msg)
     }
     for key, state in fragment {

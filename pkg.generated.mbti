@@ -162,6 +162,8 @@ pub fn YamlProject::inventory_plan(Self) -> InventoryPlan raise InputError
 pub fn YamlProject::location(Self, String) -> SourceLocation?
 pub fn YamlProject::matrix(Self, String, reference? : String, allow? : String) -> MatrixReport raise InputError
 pub fn YamlProject::simulate(Self, String, String, rules? : RuleSet) -> Simulation raise InputError
+pub fn YamlProject::simulate_sources(Self, String, target~ : String, inputs~ : String, scenario~ : String, rules? : RuleSet) -> Simulation raise InputError
+pub fn YamlProject::source_graph(Self, String, target~ : String, inputs~ : String) -> @json.Json raise InputError
 
 // Type aliases
 

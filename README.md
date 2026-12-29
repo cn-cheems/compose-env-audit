@@ -5,6 +5,40 @@ the deployment target, service, container key, referenced host key and declarati
 pointer. Reviewers can see both the candidate findings and the ones introduced
 by the change. Policy inventories record names and availability states.
 
+## Trace and replay source files
+
+From a checkout, run these commands after `moon update`:
+
+```console
+moon run cmd/main -- source-graph examples/replay/policy.json prod examples/replay/inputs.json examples/replay/compose.yaml
+moon run cmd/main -- simulate-sources examples/replay/policy.json prod examples/replay/inputs.json examples/replay/fault.json examples/replay/compose.yaml
+```
+
+The first prints a graph. Follow each node's `reads` back to earlier IDs in
+the same graph. The second intentionally exits 1. Unsetting CI_KEY empties
+PRIMARY, activates the RESERVE fallback, then empties AUTH and api.TOKEN.
+The report includes both graphs, changed bindings, services with binding
+changes and the new policy violation. Exit 0 means the simulation passed
+the existing regression gate. Invalid inputs exit 2.
+
+The library equivalents are `YamlProject::source_graph` and
+`YamlProject::simulate_sources`. Supply one target, a policy and a JSON
+snapshot like [inputs.json](examples/replay/inputs.json). Shell values are
+availability states only. Project files are ordered. Supply every selected
+service file by its declared path, using null for absence. A shared path
+must resolve to the same inventory wherever used. No ambient environment
+or disk lookups occur in the library. Input files may contain secrets.
+Keep real inputs private. Reports include identifiers and locations.
+
+A fault is one JSON object with `scope` (shell, project or file), `op`
+(unset or empty) and `key`. Include `file` for non-shell declarations.
+Only the last matching declaration in that file is edited. Use
+`remove-file` without a key to simulate file absence. Both snapshots are
+fully evaluated in memory. Required interpolation failures can prevent
+resolution and return an input error. Graph IDs are local to each run.
+Only evaluated reads are recorded. Effective flags mark final container
+bindings. Equal availability cannot prove equal values.
+
 ## Install and run
 
 Use MoonBit compiler and core `1.0.0-rc3+59b6157b9` to reproduce CI.

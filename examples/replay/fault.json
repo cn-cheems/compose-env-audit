@@ -1,0 +1,5 @@
+{
+  "scope": "shell",
+  "op": "unset",
+  "key": "CI_KEY"
+}

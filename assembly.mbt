@@ -69,12 +69,32 @@ fn YamlProject::file_fragment(
   input : String,
   scope : (String) -> State,
   previous : Map[String, State],
+  trace : SourceBuilder?,
+  service : String,
 ) -> Map[String, State] raise InputError {
   try {
     if file.raw {
-      parse_inventory(inventory_from_raw_env(input), file.name)
+      let raw = read_raw(input, (key, line, state) => {
+        if trace is Some(t) {
+          t.file_entry(service, file, key, line, state, [])
+          t.span("file", file.name, key, line, line)
+        }
+      })
+      parse_inventory(raw, file.name)
     } else {
-      read_default_env(input, scope, previous)
+      match trace {
+        None => read_default_env(input, scope, previous)
+        Some(t) =>
+          read_default_env(
+            input,
+            scope,
+            previous,
+            record=(key, line, state, reads) => {
+              t.file_entry(service, file, key, line, state, reads)
+            },
+            span=(key, start, end) => t.span("file", file.name, key, start, end),
+          )
+      }
     }
   } catch {
     InputError(location, reason) => {
@@ -113,6 +133,18 @@ pub fn YamlProject::assemble_policy(
   files~ : Map[String, String?],
   lookup~ : (String) -> String?,
 ) -> String raise InputError {
+  self.assemble_inputs(policy, target, files, lookup, None)
+}
+
+///|
+fn YamlProject::assemble_inputs(
+  self : YamlProject,
+  policy : String,
+  target : String,
+  files : Map[String, String?],
+  lookup : (String) -> String?,
+  trace : SourceBuilder?,
+) -> String raise InputError {
   let root = object(parse_input(policy, "policy"), "policy")
   let (targets, _) = parse_policy_object(root, yaml=true)
   let services = self.assembly_services(targets, target)
@@ -141,12 +173,16 @@ pub fn YamlProject::assemble_policy(
   }
   let results : Map[String, Json] = Map([])
   let origins : Map[String, String] = Map([])
+  let mut replay_units = 0
   for service in keys(services) {
     let spec = services[service]
-    if spec.files.is_empty() {
+    if spec.files.is_empty() && trace is None {
       continue
     }
     let inline = service_scope(spec, capture)
+    if trace is Some(t) {
+      t.inline_entries(service, spec, inline, host)
+    }
     let scope = name => {
       match capture(name) {
         Missing => inline.get(name).unwrap_or(Missing)
@@ -163,7 +199,17 @@ pub fn YamlProject::assemble_policy(
       let inventory = match content {
         None => Json::null()
         Some(content) => {
-          let fragment = self.file_fragment(file, content, scope, previous)
+          if trace is Some(_) {
+            replay_units += content.length()
+            guard replay_units <= 4194304 else {
+              raise InputError(
+                "inputs/files", "expanded service files exceed 4194304 code units",
+              )
+            }
+          }
+          let fragment = self.file_fragment(
+            file, content, scope, previous, trace, service,
+          )
           for key, state in fragment {
             previous[key] = state
           }

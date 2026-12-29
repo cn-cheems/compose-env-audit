@@ -1,0 +1,13 @@
+{
+  "targets": {
+    "prod": {
+      "host": {},
+      "files": {}
+    }
+  },
+  "required": {
+    "api": [
+      "TOKEN"
+    ]
+  }
+}

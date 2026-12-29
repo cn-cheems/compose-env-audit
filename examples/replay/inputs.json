@@ -1,0 +1,15 @@
+{
+  "shell": {
+    "CI_KEY": "nonempty"
+  },
+  "project": [
+    {
+      "file": ".env",
+      "text": "PRIMARY=$CI_KEY\n"
+    }
+  ],
+  "files": {
+    "base.env": "AUTH=${PRIMARY:-$RESERVE}\n",
+    "app.env": "TOKEN=$AUTH\n"
+  }
+}

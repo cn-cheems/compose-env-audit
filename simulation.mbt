@@ -119,8 +119,17 @@ pub fn YamlProject::simulate(
   scenario : String,
   rules? : RuleSet,
 ) -> Simulation raise InputError {
+  self.compare_simulation(policy, fault_policy(policy, scenario), rules)
+}
+
+///|
+fn YamlProject::compare_simulation(
+  self : YamlProject,
+  policy : String,
+  candidate : String,
+  rules : RuleSet?,
+) -> Simulation raise InputError {
   let before = self.deployment(policy)
-  let candidate = fault_policy(policy, scenario)
   let after = self.deployment(candidate)
   let delta = compare_snapshots(before.findings, after.findings)
   let fields : Map[String, Json] = {

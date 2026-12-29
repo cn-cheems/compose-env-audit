@@ -12,6 +12,14 @@
 /// }
 /// ```
 pub fn inventory_from_raw_env(text : String) -> Json raise InputError {
+  read_raw(text, (_, _, _) => ())
+}
+
+///|
+fn read_raw(
+  text : String,
+  record : (String, Int32, State) -> Unit,
+) -> Json raise InputError {
   guard text.length() <= 1048576 else {
     raise InputError("raw-env", "document exceeds 1048576 code units")
   }
@@ -50,6 +58,7 @@ pub fn inventory_from_raw_env(text : String) -> Json raise InputError {
     guard !bindings.contains(name) else {
       raise InputError(location, "duplicate environment assignment")
     }
+    record(name, line_number, if value.is_empty() { Empty } else { Nonempty })
     bindings[name] = Json::string(
       if value.is_empty() {
         "empty"
