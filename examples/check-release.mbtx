@@ -1,0 +1,26 @@
+----
+import {
+  "cn-cheems/compose-env-audit@0.1.0" @audit,
+}
+----
+
+///|
+fn main raise {
+  let compose =
+    #|{"services":{"db":{"environment":{"PASSWORD":"${DB_PASSWORD:?required}"}}}}
+  let missing =
+    #|{"targets":{"production":{"host":{},"files":{}}},"required":{"db":["PASSWORD"]}}
+  let fixed =
+    #|{"targets":{"production":{"host":{"DB_PASSWORD":"nonempty"},"files":{}}},"required":{"db":["PASSWORD"]}}
+  let failure = @audit.audit_snapshot(compose, missing)
+  assert_false(failure.passed())
+  assert_true(
+    failure
+    .findings()
+    .any(f => f.code == "required-reference" && f.source_key == "DB_PASSWORD"),
+  )
+  let recovery = @audit.audit_snapshot(compose, fixed)
+  assert_true(recovery.passed())
+  println(failure.to_json().stringify())
+  println(recovery.to_json().stringify())
+}

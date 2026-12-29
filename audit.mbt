@@ -14,11 +14,11 @@ pub struct Finding {
 }
 
 ///|
-pub struct Report {
-  priv candidate : Array[Finding]
-  priv introduced : Array[Finding]
-  priv persisting : Array[Finding]
-  priv resolved : Array[Finding]
+struct Report {
+  candidate : Array[Finding]
+  introduced : Array[Finding]
+  persisting : Array[Finding]
+  resolved : Array[Finding]
 }
 
 ///|

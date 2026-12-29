@@ -1,9 +1,9 @@
 ///|
 /// Host names, their conditional uses, and service env-file declarations.
-pub struct InventoryPlan {
-  priv names : Array[String]
-  priv references : Array[PlanReference]
-  priv env_files : Array[PlanFile]
+struct InventoryPlan {
+  names : Array[String]
+  references : Array[PlanReference]
+  env_files : Array[PlanFile]
 }
 
 ///|

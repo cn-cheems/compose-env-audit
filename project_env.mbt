@@ -1,9 +1,9 @@
 ///|
 /// A snapshot contains availability only, never the original values.
-pub struct ProjectEnvironment {
-  priv states : Map[String, State]
-  priv history : Map[String, Array[EnvDeclaration]]
-  priv shell : Map[String, State]
+struct ProjectEnvironment {
+  states : Map[String, State]
+  history : Map[String, Array[EnvDeclaration]]
+  shell : Map[String, State]
 }
 
 ///|

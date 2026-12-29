@@ -1,7 +1,7 @@
 ///|
 /// Findings from checking one Compose snapshot against a deployment policy.
-pub struct SnapshotReport {
-  priv findings : Array[Finding]
+struct SnapshotReport {
+  findings : Array[Finding]
 }
 
 ///|

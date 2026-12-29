@@ -1,11 +1,11 @@
 ///|
 /// Immutable baseline for repeated comparisons of effective inventories.
-pub struct AuditBaseline {
-  priv project : YamlProject
-  priv graph : DependencyGraph
-  priv targets : Map[String, Target]
-  priv required : Map[String, Array[String]]
-  priv results : Map[String, Map[String, Array[Finding]]]
+struct AuditBaseline {
+  project : YamlProject
+  graph : DependencyGraph
+  targets : Map[String, Target]
+  required : Map[String, Array[String]]
+  results : Map[String, Map[String, Array[Finding]]]
 }
 
 ///|

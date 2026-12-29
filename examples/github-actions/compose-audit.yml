@@ -32,8 +32,8 @@ jobs:
           persist-credentials: false
       - uses: hustcer/setup-moonbit@v1
         with:
-          version: 0.10.22+124d61d05
-          core-version: 0.10.22+124d61d05
+          version: 1.0.0-rc3+59b6157b9
+          core-version: 1.0.0-rc3+59b6157b9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: moon update

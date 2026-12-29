@@ -1,14 +1,14 @@
 ///|
 /// YAML audit results verified against both the candidate and baseline rules.
-pub struct YamlPolicyReview {
-  priv before : YamlProject
-  priv after : YamlProject
-  priv delta : Report
-  priv changes : Array[Finding]
-  priv replay_introduced : Array[Finding]
-  priv replay_unavailable : Array[Finding]
-  priv resolved : Array[Finding]
-  priv unverified : Array[Finding]
+struct YamlPolicyReview {
+  before : YamlProject
+  after : YamlProject
+  delta : Report
+  changes : Array[Finding]
+  replay_introduced : Array[Finding]
+  replay_unavailable : Array[Finding]
+  resolved : Array[Finding]
+  unverified : Array[Finding]
 }
 
 ///|

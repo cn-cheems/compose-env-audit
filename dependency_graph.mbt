@@ -1,10 +1,10 @@
 ///|
 /// Names are project inputs. Container keys are terminal uses, not new host variables.
-pub struct DependencyGraph {
-  priv forward : Map[String, Map[String, Bool]]
-  priv reverse : Map[String, Map[String, Bool]]
-  priv uses : Array[PlanReference]
-  priv files : Array[PlanFile]
+struct DependencyGraph {
+  forward : Map[String, Map[String, Bool]]
+  reverse : Map[String, Map[String, Bool]]
+  uses : Array[PlanReference]
+  files : Array[PlanFile]
 }
 
 ///|

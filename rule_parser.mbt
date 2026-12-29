@@ -21,8 +21,8 @@ priv struct DeploymentRule {
 
 ///|
 /// A validated set of rules that can be reused with different snapshots.
-pub struct RuleSet {
-  priv rules : Array[DeploymentRule]
+struct RuleSet {
+  rules : Array[DeploymentRule]
 }
 
 ///|

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "cn-cheems/compose-env-audit"
 
 import {
@@ -42,9 +42,7 @@ pub(all) suberror InputError {
 }
 
 // Types and methods
-pub struct AuditBaseline {
-  // private fields
-}
+type AuditBaseline
 pub fn AuditBaseline::recheck(Self, String, verify? : Bool) -> Recheck raise InputError
 
 pub struct BindingStep {
@@ -71,9 +69,7 @@ pub(all) struct ComposeSource {
   text : String
 }
 
-pub struct DependencyGraph {
-  // private fields
-}
+type DependencyGraph
 pub fn DependencyGraph::cycles(Self) -> Array[Array[String]]
 pub fn DependencyGraph::dependencies(Self, String) -> Array[String]
 pub fn DependencyGraph::dependents(Self, String) -> Array[String]
@@ -88,9 +84,7 @@ pub struct Finding {
   code : String
 }
 
-pub struct InventoryPlan {
-  // private fields
-}
+type InventoryPlan
 pub fn InventoryPlan::host_names_json(Self) -> @json.Json
 pub fn InventoryPlan::to_json(Self) -> @json.Json
 
@@ -101,9 +95,7 @@ pub struct MatrixReport {
 pub fn MatrixReport::passed(Self) -> Bool
 pub fn MatrixReport::to_json(Self) -> @json.Json
 
-pub struct ProjectEnvironment {
-  // private fields
-}
+type ProjectEnvironment
 pub fn ProjectEnvironment::assemble(Self, YamlProject, String, target~ : String, files~ : Map[String, String?], lookup~ : (String) -> String?) -> String raise InputError
 pub fn ProjectEnvironment::inventory(Self) -> @json.Json
 pub fn ProjectEnvironment::to_json(Self) -> @json.Json
@@ -114,9 +106,7 @@ pub struct Recheck {
   evaluated : Int32
 }
 
-pub struct Report {
-  // private fields
-}
+type Report
 pub fn Report::findings(Self) -> Array[Finding]
 pub fn Report::introduced(Self) -> Array[Finding]
 pub fn Report::passed(Self) -> Bool
@@ -125,15 +115,11 @@ pub fn Report::resolved(Self) -> Array[Finding]
 pub fn Report::to_delta_json(Self) -> @json.Json
 pub fn Report::to_json(Self) -> @json.Json
 
-pub struct RuleReport {
-  // private fields
-}
+type RuleReport
 pub fn RuleReport::passed(Self) -> Bool
 pub fn RuleReport::to_json(Self) -> @json.Json
 
-pub struct RuleSet {
-  // private fields
-}
+type RuleSet
 
 pub struct Simulation {
   delta : Report
@@ -142,9 +128,7 @@ pub struct Simulation {
 pub fn Simulation::passed(Self) -> Bool
 pub fn Simulation::to_json(Self) -> @json.Json
 
-pub struct SnapshotReport {
-  // private fields
-}
+type SnapshotReport
 pub fn SnapshotReport::findings(Self) -> Array[Finding]
 pub fn SnapshotReport::passed(Self) -> Bool
 pub fn SnapshotReport::to_json(Self) -> @json.Json
@@ -161,15 +145,11 @@ pub struct YamlBindingTrace {
 }
 pub fn YamlBindingTrace::to_json(Self) -> @json.Json
 
-pub struct YamlPolicyReview {
-  // private fields
-}
+type YamlPolicyReview
 pub fn YamlPolicyReview::passed(Self) -> Bool
 pub fn YamlPolicyReview::to_json(Self) -> @json.Json
 
-pub struct YamlProject {
-  // private fields
-}
+type YamlProject
 pub fn YamlProject::assemble_policy(Self, String, target~ : String, files~ : Map[String, String?], lookup~ : (String) -> String?) -> String raise InputError
 pub fn YamlProject::baseline(Self, String) -> AuditBaseline raise InputError
 pub fn YamlProject::check(Self, String) -> SnapshotReport raise InputError

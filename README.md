@@ -5,7 +5,29 @@ the deployment target, service, container key, referenced host key and declarati
 pointer. Reviewers can see both the candidate findings and the ones introduced
 by the change. Policy inventories record names and availability states.
 
-## Run the example
+## Install and run
+
+Use MoonBit compiler and core `1.0.0-rc3+59b6157b9` to reproduce CI.
+Run `moon version --all` to check the installed compiler.
+
+To use the [published library](https://mooncakes.io/docs/cn-cheems/compose-env-audit)
+in a MoonBit module, run the following commands from the module root.
+
+```console
+moon update
+moon add cn-cheems/compose-env-audit@0.1.0
+```
+
+Add `"cn-cheems/compose-env-audit" @audit` to the consuming package's
+`import` block in `moon.pkg`. Call `@audit.audit_snapshot(compose, policy)`
+with two JSON strings. The result exposes `passed()` and `findings()`.
+
+To try the published version without creating a module, download
+[check-release.mbtx](examples/check-release.mbtx) to an empty directory and run
+`moon update` followed by `moon run check-release.mbtx`. The first JSON report
+flags the missing DB_PASSWORD. The second passes after the inventory is fixed.
+This example pins the registry package. The CLI examples below use the latest
+source checkout or the corresponding executable from CI.
 
 ### Try a native build
 
@@ -585,12 +607,12 @@ moon run --deny-warn scripts/verify.mbtx
 
 The verification script exercises the library on four targets and runs the
 failing and corrected CLI cases on Wasm and native. It uses the pinned compiler
-`0.10.22+124d61d05`, Node.js for JavaScript, and a local C toolchain for native.
+`1.0.0-rc3+59b6157b9`, Node.js for JavaScript, and a local C toolchain for native.
 Linux CI also compares the YAML example against Docker Compose v2.40.3 using
 `moon run --deny-warn scripts/verify-compose.mbtx`. The comparison covers the
 merge directives and default, enabled, explicitly selected, and wildcard
 profile scopes, plus boolean environment values and required operands.
-An additional Wasm CI job checks compiler and core `1.0.0-rc2+ca74ebe6d`.
+A separate CI job runs the published library example outside the checkout.
 The project design and roadmap are in [DESIGN.md](DESIGN.md).
 
 ## License and sources

@@ -1,7 +1,7 @@
 ///|
-pub struct RuleReport {
-  priv ok : Bool
-  priv document : Json
+struct RuleReport {
+  ok : Bool
+  document : Json
 }
 
 ///|

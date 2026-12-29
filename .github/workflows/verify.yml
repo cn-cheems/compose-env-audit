@@ -7,21 +7,24 @@ on:
 permissions:
   contents: read
 jobs:
-  compatibility:
+  published-library:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: hustcer/setup-moonbit@v1
         with:
-          version: 1.0.0-rc2+ca74ebe6d
-          core-version: 1.0.0-rc2+ca74ebe6d
+          version: 1.0.0-rc3+59b6157b9
+          core-version: 1.0.0-rc3+59b6157b9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: moon update
-      - run: moon check --target wasm --deny-warn
-      - run: moon build --target wasm --deny-warn
-      - run: moon test --target wasm --deny-warn
+      - run: moon version --all
+      - name: Run the Mooncakes example outside the source tree
+        run: |
+          cp examples/check-release.mbtx "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          moon run --deny-warn check-release.mbtx
   verify:
     timeout-minutes: 15
     strategy:
@@ -38,11 +41,13 @@ jobs:
         if: runner.os == 'Windows'
       - uses: hustcer/setup-moonbit@v1
         with:
-          version: 0.10.22+124d61d05
-          core-version: 0.10.22+124d61d05
+          version: 1.0.0-rc3+59b6157b9
+          core-version: 1.0.0-rc3+59b6157b9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: moon update
+      - run: moon version --all
+      - run: moon build --target wasm --deny-warn
       - run: moon run --deny-warn scripts/verify.mbtx
       - name: Set up the Docker Compose reference
         if: runner.os == 'Linux'

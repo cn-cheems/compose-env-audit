@@ -14,10 +14,10 @@ pub struct SourceLocation {
 }
 
 ///|
-pub struct YamlProject {
-  priv services : Map[String, Service]
-  priv selections : Map[String, ServiceSelection]
-  priv locations : Map[String, SourceLocation]
+struct YamlProject {
+  services : Map[String, Service]
+  selections : Map[String, ServiceSelection]
+  locations : Map[String, SourceLocation]
 }
 
 ///|
