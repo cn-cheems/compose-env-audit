@@ -173,15 +173,22 @@ fn YamlProject::assemble_inputs(
   }
   let results : Map[String, Json] = Map([])
   let origins : Map[String, String] = Map([])
+  if trace is Some(t) {
+    for name in keys(self.services) {
+      if !services.contains(name) {
+        t.load_checks(name, self.services[name])
+      }
+    }
+  }
   let mut replay_units = 0
   for service in keys(services) {
     let spec = services[service]
     if spec.files.is_empty() && trace is None {
       continue
     }
-    let inline = service_scope(spec, capture)
-    if trace is Some(t) {
-      t.inline_entries(service, spec, inline, host)
+    let inline = match trace {
+      Some(t) => t.inline_entries(service, spec)
+      None => service_scope(spec, capture)
     }
     let scope = name => {
       match capture(name) {

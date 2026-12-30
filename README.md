@@ -26,8 +26,9 @@ The report includes both graphs, changed bindings, services with binding
 changes and the new policy violation. Exit 0 means the simulation passed
 the existing regression gate. Invalid inputs exit 2.
 
-The library equivalents are `YamlProject::source_graph` and
-`YamlProject::simulate_sources`. Supply one target, a policy and a JSON
+The source checkout provides `YamlProject::source_graph` and
+`YamlProject::simulate_sources`. These methods are unavailable in the
+published 0.1.0 library. Supply one target, a policy and a JSON
 snapshot like [inputs.json](examples/replay/inputs.json). Shell values are
 availability states only. Project files are ordered. Supply every selected
 service file by its declared path, using null for absence. A shared path
@@ -41,8 +42,13 @@ Only the last matching declaration in that file is edited. Use
 `remove-file` without a key to simulate file absence. Both snapshots are
 fully evaluated in memory. Required interpolation failures can prevent
 resolution and return an input error. Graph IDs are local to each run.
-Only evaluated reads are recorded. Effective flags mark final container
-bindings. Equal availability cannot prove equal values.
+Each inline declaration keeps its own state and reads, even if a later
+layer replaces or resets it. Only the winning container binding is marked
+`effective`. For inactive services, each `load-check` node records one
+mandatory interpolation read. Its state describes the input being checked,
+and its origin points to the declaration. These nodes never supply container
+values or trigger file reads. A load failure can introduce a finding without
+changing any final binding. Equal availability cannot prove equal values.
 
 ## Install and run
 
@@ -255,7 +261,9 @@ reassemble the affected inventories before comparison.
 Use strict UTF-8 JSON with a Compose `services` object. The audited fields are
 `environment` and `env_file`. Boolean and numeric environment map values
 are nonempty, including `false` and `0`. A map value of `null` or a bare list key inherits
-the corresponding host variable. Inline assignments override env files even
+the corresponding host variable. In YAML, plain `null`, `Null`, `NULL`, `~`
+and empty scalars inherit. Other spellings such as `nUlL` and quoted
+`"null"` remain strings. Inline assignments override env files even
 when the resulting value is empty or absent. Env-file inventories list effective
 keys and are applied in file order. Within a file inventory, `"unset"` removes
 a key supplied by an earlier file. Set a file inventory to `null` when you know

@@ -294,10 +294,12 @@ fn YamlNode::binding_json(
 ) -> Json raise InputError {
   match self.shape {
     Scalar(value, Plain) =>
-      match value.to_lower() {
-        "" | "null" | "~" => Json::null()
-        "true" => Json::boolean(true)
-        "false" => Json::boolean(false)
+      // Compose resolves only the YAML core spellings. Other case
+      // combinations remain literal strings, including in file paths.
+      match value {
+        "" | "null" | "Null" | "NULL" | "~" => Json::null()
+        "true" | "True" | "TRUE" => Json::boolean(true)
+        "false" | "False" | "FALSE" => Json::boolean(false)
         _ => plain_binding_json(value, file, self.mark)
       }
     Scalar(value, _) => Json::string(value)

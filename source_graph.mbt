@@ -97,40 +97,58 @@ fn SourceBuilder::project_entry(
 }
 
 ///|
+/// Evaluate each declaration in its own right. Only retained declarations
+/// participate in the service scope used when expanding subsequent files.
 fn SourceBuilder::inline_entries(
   self : SourceBuilder,
   service : String,
   spec : Service,
-  inline : Map[String, State],
-  host : Map[String, State],
+) -> Map[String, State] {
+  let inline = Map([])
+  for a in spec.assignments {
+    let deps = []
+    fn read(name : String) -> State {
+      let id = self.resolve(name)
+      deps.push(id)
+      self.nodes[id].state
+    }
+    let value = match a.binding {
+      Inherit => read(a.key)
+      Interpolate(parts) => evaluate_with_lookup(parts, read, (_, _) => ())
+    }
+    let id = self.add("inline", service, a.pointer, 0, a.key, value, deps)
+    if a.retained {
+      self.inline[(service, a.key)] = id
+      inline[a.key] = value
+    }
+  }
+  inline
+}
+
+///|
+/// An inactive service never supplies container values. Trace each mandatory
+/// read separately, using the same traversal as the snapshot load checks.
+fn SourceBuilder::load_checks(
+  self : SourceBuilder,
+  service : String,
+  spec : Service,
 ) -> Unit {
   for a in spec.assignments {
-    if !a.retained {
-      continue
+    if a.binding is Interpolate(parts) {
+      let _ = evaluate_with_lookup(
+        parts,
+        name => {
+          let id = self.resolve(name)
+          let state = self.nodes[id].state
+          let _ = self.add("load-check", service, a.pointer, 0, a.key, state, [
+            id,
+          ])
+          state
+        },
+        (_, _) => (),
+        required_only=true,
+      )
     }
-    let deps = []
-    match a.binding {
-      Inherit => deps.push(self.resolve(a.key))
-      Interpolate(parts) => {
-        let _ = evaluate_with_lookup(
-          parts,
-          name => {
-            deps.push(self.resolve(name))
-            host.get(name).unwrap_or(Missing)
-          },
-          (_, _) => (),
-        )
-      }
-    }
-    self.inline[(service, a.key)] = self.add(
-      "inline",
-      service,
-      a.pointer,
-      0,
-      a.key,
-      inline[a.key],
-      deps,
-    )
   }
 }
 
