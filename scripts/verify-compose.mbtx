@@ -254,6 +254,128 @@ async fn verify_load_checks(command : String, prefix : Array[String]) -> Unit {
 }
 
 ///|
+/// Compare every binding of layered fixtures that exercise less common merge
+/// and scalar rules.
+async fn verify_merge_rules(command : String, prefix : Array[String]) -> Unit {
+  let scratch = @fs.tmpdir(prefix="compose-merge-")
+  defer @fs.rmdir(scratch)
+  let policy = scratch + "/policy.json"
+  let inventory = scratch + "/inventory.json"
+  let first = scratch + "/first.env"
+  let second = scratch + "/second.env"
+  let base = scratch + "/compose.yaml"
+  let over = scratch + "/override.yaml"
+  @fs.write_file(
+    policy, "{\"targets\":{\"prod\":{\"host\":{},\"files\":{}}},\"required\":{}}",
+  )
+  defer @fs.remove(policy)
+  @fs.write_file(inventory, "")
+  defer @fs.remove(inventory)
+  @fs.write_file(first, "TOKEN=fixture\nnode.name=\n")
+  defer @fs.remove(first)
+  @fs.write_file(second, "TOKEN=\n")
+  defer @fs.remove(second)
+  @fs.write_file(base, "")
+  defer @fs.remove(base)
+  @fs.write_file(over, "")
+  defer @fs.remove(over)
+  let stack =
+    #|services:
+    #|  api:
+    #|    image: alpine
+    #|    env_file: [first.env, second.env]
+    #|    environment: [
+    #|      "discovery.type=single-node",
+    #|      "SECRET=fixture"
+    #|    ]
+    #|  worker:
+    #|    image: alpine
+    #|    environment: {SECRET: fixture, BRACES: "${CEA_OFF-{}}", OTHER: "${CEA_OFF:-{}}"}
+    #|    env_file: [second.env, first.env]
+    #|  job: {image: alpine, profiles: [ops], environment: {A: ""}}
+    #|  debug: {image: alpine, environment: {A: fixture}}
+  let blank =
+    #|services:
+    #|  api:
+    #|    environment:
+    #|  worker:
+  let directives =
+    #|services:
+    #|  parent: {image: alpine, environment: !override {ADDED: fixture}}
+    #|  api: {extends: parent, env_file: [first.env], environment: {SECRET: !reset null}}
+    #|  worker: {ports: !override [], environment: {SECRET: !reset null}, env_file: !override [first.env]}
+    #|  job: {profiles: !reset [], depends_on: [parent]}
+    #|  debug: !reset null
+  let env = { "CEA_OFF": "" }
+  let moon = ["run", "--target", "wasm", "--deny-warn", "cmd/main", "--"]
+  for
+    (text, overlay) in [
+      (stack, "# no changes\n"),
+      ("\u{feff}" + stack, blank),
+      (stack, directives),
+    ] {
+    @fs.write_file(base, text)
+    @fs.write_file(over, overlay)
+    let rendered = @shell.Cmd(
+      command,
+      prefix +
+      [
+        "--env-file", "examples/nextcloud/postgres.raw.env", "-p", "cea-merge", "-f",
+        base, "-f", over, "config", "--format", "json",
+      ],
+      env~,
+    ).output()
+    guard rendered.exit_code() == 0 &&
+      @json.parse(rendered.stdout()) is { "services": Object(services), .. } else {
+      fail("Docker Compose could not render a merge fixture")
+    }
+    let assembled = @shell.Cmd(
+      "moon",
+      moon + ["assemble-yaml", policy, "prod", base, over],
+      env~,
+    ).output()
+    guard assembled.exit_code() == 0 else {
+      fail("could not assemble a merge fixture: " + assembled.stderr())
+    }
+    @fs.write_file(inventory, assembled.stdout())
+    let result = @shell.Cmd("moon", moon + ["matrix", inventory, base, over]).output()
+    guard @json.parse(result.stdout()) is { "matrix": Object(matrix), .. } else {
+      fail("could not audit a merge fixture: " + result.stderr())
+    }
+    let expected : Map[String, String] = Map([])
+    for service, config in services {
+      guard config is { "environment": Object(values), .. } else { continue }
+      for key, value in values {
+        let state = match value {
+          Null => continue
+          String("") => "empty"
+          _ => "nonempty"
+        }
+        expected[service + "/" + key] = state
+      }
+    }
+    let actual : Map[String, String] = Map([])
+    for service, targets in matrix {
+      guard targets is { "prod": Object(values), .. } else { continue }
+      for key, value in values {
+        guard value is { "state": String(state), .. } && state != "missing" else {
+          continue
+        }
+        actual[service + "/" + key] = state
+      }
+    }
+    for binding, state in expected {
+      guard actual.get(binding) == Some(state) else {
+        fail("merge fixture differs from Docker Compose for " + binding)
+      }
+    }
+    guard actual.length() == expected.length() else {
+      fail("merge fixture has bindings absent from Docker Compose")
+    }
+  }
+}
+
+///|
 async fn verify_replay(command : String, prefix : Array[String]) -> Unit {
   let dir = "examples/replay/"
   let scratch = @fs.tmpdir(prefix="compose-replay-")
@@ -419,6 +541,7 @@ async fn main {
   println("Docker Compose parity verified for the default env-file fixture")
   verify_compose_options(command, prefix)
   verify_load_checks(command, prefix)
+  verify_merge_rules(command, prefix)
   println(
     "Docker Compose parity verified for boolean values and load-time checks",
   )
