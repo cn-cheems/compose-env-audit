@@ -26,9 +26,8 @@ The report includes both graphs, changed bindings, services with binding
 changes and the new policy violation. Exit 0 means the simulation passed
 the existing regression gate. Invalid inputs exit 2.
 
-The source checkout provides `YamlProject::source_graph` and
-`YamlProject::simulate_sources`. These methods are unavailable in the
-published 0.1.0 library. Supply one target, a policy and a JSON
+Version 0.2.0 adds `YamlProject::source_graph` and
+`YamlProject::simulate_sources`. Supply one target, a policy and a JSON
 snapshot like [inputs.json](examples/replay/inputs.json). Shell values are
 availability states only. Project files are ordered. Supply every selected
 service file by its declared path, using null for absence. A shared path
@@ -60,7 +59,7 @@ in a MoonBit module, run the following commands from the module root.
 
 ```console
 moon update
-moon add cn-cheems/compose-env-audit@0.1.0
+moon add cn-cheems/compose-env-audit@0.2.0
 ```
 
 Add `"cn-cheems/compose-env-audit" @audit` to the consuming package's
