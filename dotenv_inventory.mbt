@@ -39,7 +39,7 @@ fn DotenvCursor::rest_of_line(self : DotenvCursor) -> String {
 ///|
 fn DotenvCursor::name(self : DotenvCursor) -> String {
   let key = StringBuilder()
-  while name_char(self.peek()) {
+  while name_char(self.peek()) || self.peek() is ('.' | '-' | '[' | ']') {
     key.write_char(self.advance())
   }
   key.to_string()
@@ -172,6 +172,7 @@ fn read_default_env(
   prior : Map[String, State],
   record? : (String, Int32, State, Array[String]) -> Unit,
   span? : (String, Int32, Int32) -> Unit,
+  service~ : Bool = true,
 ) -> Map[String, State] raise InputError {
   guard text.length() <= 1048576 else {
     raise InputError("env-file", "document exceeds 1048576 code units")
@@ -208,10 +209,8 @@ fn read_default_env(
       cursor.skip_spaces()
       key = cursor.name()
     }
-    guard valid_name(key) else {
-      raise InputError(
-        location, "expected a portable environment variable name",
-      )
+    guard !key.is_empty() else {
+      raise InputError(location, "expected an environment variable name")
     }
     cursor.skip_spaces()
     let reads = []
@@ -230,6 +229,10 @@ fn read_default_env(
         let _ = cursor.advance()
         cursor.value(location, lookup)
       }
+      '\u{0000}' if service && cursor.index == cursor.chars.length() =>
+        raise InputError(
+          location, "end the file with a line break so Compose inherits the last name",
+        )
       '\n' | '\u{0000}' => lookup(key)
       _ =>
         raise InputError(

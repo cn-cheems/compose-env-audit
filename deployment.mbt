@@ -106,7 +106,7 @@ fn YamlProject::deployment(
     let spec = targets[target]
     let services = Map([])
     for service in self.selected_services(target, spec) {
-      guard self.services.get(service) is Some(model) else { continue }
+      guard deployed(self.services, service) is Some(model) else { continue }
       let cells : Map[String, EffectiveBinding] = Map([])
       let _ = resolve_bindings(model, spec, target, service, [], observe=(
         key,

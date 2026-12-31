@@ -65,7 +65,7 @@ fn resolve_inputs(
     state
   }
   for name in names {
-    guard valid_name(name) else {
+    guard valid_key(name) else {
       raise InputError("project", "invalid requested name")
     }
     let _ = capture(name)
@@ -84,6 +84,7 @@ fn resolve_inputs(
       source.text,
       capture,
       states,
+      service=false,
       span=(key, start, end) => {
         if trace is Some(t) {
           t.span("project", source.file, key, start, end)

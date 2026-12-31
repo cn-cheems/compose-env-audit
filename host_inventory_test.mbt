@@ -39,7 +39,7 @@ test "host manifest rejects invalid input before performing any lookup" {
   let long_name = "[\"" + "A".repeat(257) + "\"]"
   for
     invalid in [
-      "{", "{}", "[\"OK\",17]", "[\"OK\",\"BAD-NAME\"]", "[\"OK\",\"OK\"]", too_many,
+      "{", "{}", "[\"OK\",17]", "[\"OK\",\"BAD NAME\"]", "[\"OK\",\"OK\"]", too_many,
       long_name,
     ] {
     try @audit.inventory_from_host(invalid, lookup~) catch {

@@ -108,7 +108,7 @@ test "YAML rejects ambiguous input without leaking a scalar value and recovers" 
       "services: {api: &api {environment: *api}}",
       "services: {api: {environment: !unknown {}}}",
       "services: {api: {env_file: [!reset null]}}",
-      "services: {api: {profiles: !override [prod]}}",
+      "services: {api: {profiles: !unknown [prod]}}",
       "services: {api: {environment: {!reset KEY: value}}}",
       "services: {api: {environment: !override true}}",
       "services: {api: {depends_on: {db: {required: 'false'}}}}",

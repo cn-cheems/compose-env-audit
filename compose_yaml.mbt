@@ -18,6 +18,7 @@ struct YamlProject {
   services : Map[String, Service]
   selections : Map[String, ServiceSelection]
   locations : Map[String, SourceLocation]
+  forms : Map[(String, String), FieldForm]
 }
 
 ///|
@@ -70,25 +71,13 @@ fn YamlProject::append_service(
     service_path +
     (if depth == 1 { "" } else { "/extends/" + (depth - 1).to_string() })
   self.locations[service_path + "/environment"] = location
-  let effective = match self.services.get(name) {
-    Some(value) => value
-    None => {
-      let value = { files: [], assignments: [], }
-      self.services[name] = value
-      value
-    }
-  }
+  let effective = self.service(name)
   if fields.get("environment") is Some(field) {
     let path = layer_path + "/environment"
     let fallback = yaml_location(file, field.mark)
     self.locations[path] = fallback
-    if field.node.directive != MergeNormally {
-      for binding in effective.assignments {
-        binding.retained = false
-      }
-    }
-    if field.node.directive != ResetValue {
-      let value = self.environment_values(file, path, field.node, effective)
+    if self.record(file, name, "environment", field) {
+      let value = self.environment_values(file, path, field.node)
       let bindings = parse_assignments(value, path) catch {
         error => raise self.located_error(error, fallback~)
       }
@@ -99,12 +88,7 @@ fn YamlProject::append_service(
     let path = layer_path + "/env_file"
     let fallback = yaml_location(file, field.mark)
     self.locations[path] = fallback
-    if field.node.directive != MergeNormally {
-      effective.files.clear()
-    }
-    if field.node.directive == ResetValue {
-      return
-    }
+    guard self.record(file, name, "env_file", field) else { return }
     let rows = match field.node.shape {
       Scalar(_, _) => [(field.node, path)]
       Sequence(items) =>
@@ -119,7 +103,7 @@ fn YamlProject::append_service(
       let entry = parse_env_file(node.binding_json(file), pointer) catch {
         error => raise self.located_error(error, fallback=location)
       }
-      effective.files.push(entry)
+      effective.add_file(entry)
     }
   }
 }
@@ -130,31 +114,21 @@ fn YamlProject::environment_values(
   file : String,
   path : String,
   node : YamlNode,
-  effective : Service,
 ) -> Json raise InputError {
   match node.shape {
     Mapping(bindings) => {
-      let changed : Map[String, Bool] = Map([])
       let values = Map([])
       for key in keys(bindings) {
         let binding = bindings[key]
         let location = yaml_location(file, binding.mark)
         self.locations[path + "/" + pointer_key(key)] = location
         if binding.node.directive != MergeNormally {
-          guard valid_name(key) else {
+          guard valid_key(key) else {
             raise InputError(location.label(), "invalid variable name")
           }
-          changed[key] = true
         }
         if binding.node.directive != ResetValue {
           values[key] = binding.node.binding_json(file)
-        }
-      }
-      if !changed.is_empty() {
-        for earlier in effective.assignments {
-          if changed.contains(earlier.key) {
-            earlier.retained = false
-          }
         }
       }
       Json::object(values)
@@ -214,10 +188,12 @@ pub fn load_compose_bundle(
     services: Map([]),
     selections: Map([]),
     locations: Map([]),
+    forms: Map([]),
   }
   let seen : Map[String, Bool] = Map([])
   let mut units = 0
   let inheritance : Inheritance = { documents: Map([]), budget: new_budget(), }
+  let replaced : Map[String, Bool] = Map([])
   for layer, source in sources + libraries {
     guard !seen.contains(source.file) else {
       raise InputError(
@@ -238,6 +214,12 @@ pub fn load_compose_bundle(
       )
     }
     if root.get("services") is Some(field) {
+      if field.node.directive != MergeNormally {
+        replaced[source.file] = true
+      }
+      if field.node.directive == ResetValue && layer > 0 {
+        continue
+      }
       let services = yaml_object(field.node, source.file)
       inheritance.documents[source.file] = services
     } else if layer == 0 {
@@ -248,13 +230,20 @@ pub fn load_compose_bundle(
     }
   }
   for layer, source in sources {
-    if inheritance.documents.get(source.file) is Some(services) {
-      for name in keys(services) {
-        inheritance.append(project, source.file, layer, name, services[name], [
-          (source.file, name),
-        ])
+    if replaced.contains(source.file) {
+      for name in keys(project.services) {
+        project.drop_service(name)
       }
     }
+    if inheritance.documents.get(source.file) is Some(services) {
+      for name in keys(services) {
+        inheritance.merge(project, source.file, layer, name, services[name])
+      }
+    }
+  }
+  guard replaced.is_empty() ||
+    project.services.values().any(service => !service.removed) else {
+    raise InputError("compose", "no services remain after merging the stack")
   }
   project.validate_dependency_conditions()
   project

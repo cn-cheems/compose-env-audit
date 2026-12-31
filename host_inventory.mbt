@@ -24,9 +24,9 @@ pub fn inventory_from_host(
   let names : Map[String, Bool] = Map([])
   for index, item in entries {
     let location = "host-names/" + index.to_string()
-    guard item is String(name) && name.length() <= 256 && valid_name(name) else {
+    guard item is String(name) && name.length() <= 256 && valid_key(name) else {
       raise InputError(
-        location, "expected a portable variable name of at most 256 code units",
+        location, "expected a variable name of at most 256 code units",
       )
     }
     guard !names.contains(name) else {

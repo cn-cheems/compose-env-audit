@@ -50,7 +50,7 @@ fn selector(
   }
   let label = pattern.strip_suffix("*").unwrap_or(pattern[:]).to_owned()
   if variable {
-    guard valid_name(label) else {
+    guard valid_key(label) else {
       raise InputError(path, "expected variable name with optional trailing *")
     }
   } else {
@@ -99,7 +99,7 @@ pub fn parse_rules(text : String) -> RuleSet raise InputError {
     for name in keys(row) {
       match (name, row[name]) {
         ("id" | "target" | "service" | "key" | "severity", _) => ()
-        ("if_nonempty", String(other)) if valid_name(other) =>
+        ("if_nonempty", String(other)) if valid_key(other) =>
           condition = Some(other)
         ("require", String("nonempty")) => checks.push(NonEmpty)
         ("require", String("absent")) => checks.push(Absent)
@@ -109,7 +109,7 @@ pub fn parse_rules(text : String) -> RuleSet raise InputError {
         ("forbid_source", String(source)) if ["environment", "host", "env-file"].contains(
             source,
           ) => checks.push(NoSource(source))
-        ("conflicts_with", String(other)) if valid_name(other) && other != key =>
+        ("conflicts_with", String(other)) if valid_key(other) && other != key =>
           checks.push(Exclusive(other))
         _ =>
           raise InputError(

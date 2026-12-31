@@ -185,7 +185,7 @@ fn binding_query(
 ) -> (Target, Bool) raise InputError {
   check_label(target, "query/target")
   check_label(service, "query/service")
-  guard valid_name(key) else {
+  guard valid_key(key) else {
     raise InputError("query/key", "invalid variable name")
   }
   let (targets, shared_required) = parse_policy(policy, yaml~)
@@ -209,7 +209,7 @@ fn binding_service(
   services : Map[String, Service],
   service : String,
 ) -> Service raise InputError {
-  guard services.get(service) is Some(spec) else {
+  guard deployed(services, service) is Some(spec) else {
     raise InputError(
       "query/service", "service is absent from the Compose document",
     )

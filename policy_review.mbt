@@ -52,7 +52,7 @@ fn note_policy_removals(
   )
   if earlier.services is None {
     for name, required in earlier_required {
-      if !before.services.contains(name) && !required.is_empty() {
+      if deployed(before.services, name) is None && !required.is_empty() {
         covered[name] = true
       }
     }
@@ -70,7 +70,10 @@ fn note_policy_removals(
   }
   for service in keys(covered) {
     if !candidate_scope.contains(service) &&
-      (candidate.services is Some(_) || before.services.contains(service)) {
+      (
+        candidate.services is Some(_) ||
+        deployed(before.services, service) is Some(_)
+      ) {
       changes.push({
         target,
         service,
@@ -114,7 +117,8 @@ fn unavailable_baseline_inputs(
   let services = project.selected_services(target, inventory)
   let active = Map::from_array(services.map(name => (name, true)))
   for name in earlier.selected_services(target, inventory) {
-    if earlier.services.contains(name) && !project.services.contains(name) {
+    if deployed(earlier.services, name) is Some(_) &&
+      deployed(project.services, name) is None {
       missing.push({
         target,
         service: name,
@@ -123,7 +127,8 @@ fn unavailable_baseline_inputs(
         pointer: "/services/" + name,
         code: "baseline-service-removed",
       })
-    } else if project.services.contains(name) && !active.contains(name) {
+    } else if deployed(project.services, name) is Some(_) &&
+      !active.contains(name) {
       let profile_pointer = "/services/" + name + "/profiles"
       let pointer = if project.locations.contains(profile_pointer) {
         profile_pointer
@@ -141,7 +146,7 @@ fn unavailable_baseline_inputs(
     }
   }
   for name in services {
-    if project.services.get(name) is Some(service) {
+    if deployed(project.services, name) is Some(service) {
       for file in service.files {
         if !inventory.files.contains(file.name) {
           missing.push({

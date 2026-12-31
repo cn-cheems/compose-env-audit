@@ -14,7 +14,7 @@ fn YamlProject::assembly_services(
   let names = self.selected_services(target, spec)
   let selected = Map([])
   for name in names {
-    if self.services.get(name) is Some(service) {
+    if deployed(self.services, name) is Some(service) {
       selected[name] = service
     }
   }

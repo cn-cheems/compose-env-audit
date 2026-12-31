@@ -55,6 +55,7 @@ priv enum Part {
 priv struct Cursor {
   chars : Array[Char]
   mut pos : Int32
+  mut end : Int32
   pointer : String
 }
 
@@ -69,14 +70,29 @@ fn name_char(ch : Char) -> Bool {
 }
 
 ///|
-fn valid_name(name : String) -> Bool {
-  let chars = name.iter().to_array()
-  !chars.is_empty() && first_char(chars[0]) && chars.iter().all(name_char)
+/// Container keys are plain labels such as `discovery.type`. Only names inside
+/// an interpolation must follow the shell identifier syntax.
+fn valid_key(name : String) -> Bool {
+  !name.is_empty() &&
+  name
+  .iter()
+  .all(ch => {
+    ch > ' ' &&
+    ch != '=' &&
+    ch != '$' &&
+    ch != '\u{7f}' &&
+    ch != '\u{85}' &&
+    ch != '\u{a0}'
+  })
 }
 
 ///|
 fn Cursor::peek(self : Cursor) -> Char {
-  self.chars.get(self.pos).unwrap_or('\u{0000}')
+  if self.pos < self.end {
+    self.chars[self.pos]
+  } else {
+    '\u{0000}'
+  }
 }
 
 ///|
@@ -90,16 +106,43 @@ fn Cursor::name(self : Cursor) -> String {
 }
 
 ///|
+/// Locate the brace closing the expression at the cursor. Compose counts every
+/// opening brace and skips the character after it. An operand left unbalanced
+/// by that rule, as in `${A-{}}`, extends to the last closing brace of the line.
+fn Cursor::closing_brace(self : Cursor) -> Int32? {
+  let mut stop = self.pos
+  let mut last = None
+  while stop < self.end && self.chars[stop] != '\n' {
+    if self.chars[stop] == '}' {
+      last = Some(stop)
+    }
+    stop += 1
+  }
+  let mut open = 0
+  let mut index = self.pos
+  while index < stop {
+    if self.chars[index] == '{' {
+      open += 1
+      index += 1
+    } else if self.chars[index] == '}' {
+      open -= 1
+      if open == 0 {
+        return Some(index)
+      }
+    }
+    index += 1
+  }
+  last
+}
+
+///|
 fn Cursor::parts(self : Cursor, depth : Int32) -> Array[Part] raise InputError {
   guard depth <= 16 else {
     raise InputError(self.pointer, "interpolation nesting exceeds 16")
   }
   let parts = []
-  while self.pos < self.chars.length() {
+  while self.pos < self.end {
     let ch = self.peek()
-    if ch == '}' && depth > 0 {
-      return parts
-    }
     self.pos += 1
     if ch != '$' {
       if parts.last() is Some(Literal) {
@@ -114,6 +157,7 @@ fn Cursor::parts(self : Cursor, depth : Int32) -> Array[Part] raise InputError {
         parts.push(Literal)
       }
       '{' => {
+        let close = self.closing_brace()
         self.pos += 1
         guard first_char(self.peek()) else {
           raise InputError(
@@ -140,10 +184,14 @@ fn Cursor::parts(self : Cursor, depth : Int32) -> Array[Part] raise InputError {
               )
           }
           self.pos += 1
-          (modifier, self.parts(depth + 1))
-        }
-        guard self.peek() == '}' else {
-          raise InputError(self.pointer, "unterminated interpolation")
+          guard close is Some(close) && close >= self.pos else {
+            raise InputError(self.pointer, "unterminated interpolation")
+          }
+          let end = self.end
+          self.end = close
+          let operand = self.parts(depth + 1)
+          self.end = end
+          (modifier, operand)
         }
         self.pos += 1
         parts.push(Variable(name, modifier, operand))
@@ -160,7 +208,8 @@ fn parse_parts(text : String, pointer : String) -> Array[Part] raise InputError 
   guard text.length() <= 16384 else {
     raise InputError(pointer, "assignment exceeds 16384 code units")
   }
-  let parser = { chars: text.iter().to_array(), pos: 0, pointer, }
+  let chars = text.iter().to_array()
+  let parser = { chars, pos: 0, end: chars.length(), pointer, }
   parser.parts(0)
 }
 

@@ -6,7 +6,7 @@ priv struct ServiceSelection {
 
 ///|
 priv struct ServiceDependency {
-  required : Bool
+  required : Bool?
   has_condition : Bool
   location : SourceLocation
 }
@@ -52,36 +52,31 @@ fn YamlProject::add_selection(
   service : String,
   fields : Map[String, YamlField],
 ) -> Unit raise InputError {
-  let selection = match self.selections.get(service) {
-    Some(existing) => existing
-    None => {
-      let created = { profiles: Map([]), dependencies: Map([]), }
-      self.selections[service] = created
-      created
-    }
-  }
+  let selection = self.selection(service)
   if fields.get("profiles") is Some(field) {
-    self.locations["/services/" + service + "/profiles"] = yaml_location(
-      file,
-      field.mark,
-    )
-    guard field.node.shape is Sequence(items) else {
-      raise InputError(
-        yaml_location(file, field.mark).label(),
-        "expected a list of service profiles",
+    if self.record(file, service, "profiles", field) {
+      self.locations["/services/" + service + "/profiles"] = yaml_location(
+        file,
+        field.mark,
       )
-    }
-    for item in items {
-      let path = yaml_location(file, item.mark).label()
-      guard item.binding_json(file) is String(name) else {
-        raise InputError(path, "expected a service profile name")
+      guard field.node.shape is Sequence(items) else {
+        raise InputError(
+          yaml_location(file, field.mark).label(),
+          "expected a list of service profiles",
+        )
       }
-      check_profile_name(name, path)
-      selection.profiles[name] = true
+      for item in items {
+        let path = yaml_location(file, item.mark).label()
+        guard item.binding_json(file) is String(name) else {
+          raise InputError(path, "expected a service profile name")
+        }
+        check_profile_name(name, path)
+        selection.profiles[name] = true
+      }
     }
   }
   guard fields.get("depends_on") is Some(field) else { return }
-  let dependencies = selection.dependencies
+  guard self.record(file, service, "depends_on", field) else { return }
   match field.node.shape {
     Sequence(items) =>
       for item in items {
@@ -93,26 +88,30 @@ fn YamlProject::add_selection(
           )
         }
         check_label(name, location.label())
-        dependencies[name] = { required: true, has_condition: true, location, }
+        selection.add_dependency(name, {
+          required: Some(true),
+          has_condition: true,
+          location,
+        })
       }
     Mapping(items) =>
       for name in keys(items) {
         let dependency = items[name]
         let location = yaml_location(file, dependency.mark)
         check_label(name, location.label())
+        if dependency.node.directive == ResetValue {
+          continue
+        }
         let attrs = yaml_object(dependency.node, file)
-        let previous = dependencies.get(name)
-        let mut required = previous.map(item => item.required).unwrap_or(true)
-        let mut has_condition = previous
-          .map(item => item.has_condition)
-          .unwrap_or(false)
+        let mut required = None
+        let mut has_condition = false
         for key in keys(attrs) {
           let attr = attrs[key]
           let path = yaml_location(file, attr.mark).label()
           let value = attr.node.binding_json(file)
           match (key, value) {
-            ("required", True) => required = true
-            ("required", False) => required = false
+            ("required", True) => required = Some(true)
+            ("required", False) => required = Some(false)
             ("restart", True | False) => ()
             (
               "condition",
@@ -129,13 +128,34 @@ fn YamlProject::add_selection(
             _ => raise InputError(path, "unsupported depends_on attribute")
           }
         }
-        dependencies[name] = { required, has_condition, location, }
+        selection.add_dependency(name, { required, has_condition, location, })
       }
     Scalar(_, _) =>
       raise InputError(
         yaml_location(file, field.mark).label(),
         "expected a depends_on list or map",
       )
+  }
+}
+
+///|
+/// Merge dependency options attribute by attribute.
+fn ServiceSelection::add_dependency(
+  self : ServiceSelection,
+  name : String,
+  later : ServiceDependency,
+) -> Unit {
+  self.dependencies[name] = match self.dependencies.get(name) {
+    None => later
+    Some(earlier) =>
+      {
+        required: match later.required {
+          None => earlier.required
+          required => required
+        },
+        has_condition: earlier.has_condition || later.has_condition,
+        location: later.location,
+      }
   }
 }
 
@@ -217,7 +237,7 @@ fn YamlProject::selected_services(
           if edge is Some(dependency) {
             guard selection is Some(selection) && selection.enabled(profiles) else {
               let absent = selection is None
-              if validate && (absent || dependency.required) {
+              if validate && (absent || dependency.required != Some(false)) {
                 let reason = if absent {
                   "dependency " + name + " is absent from the Compose stack"
                 } else {

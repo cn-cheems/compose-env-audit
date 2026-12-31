@@ -50,9 +50,9 @@ fn read_raw(
       raise InputError(location, "expected an explicit NAME=VALUE assignment")
     }
     let name = name.to_owned()
-    guard valid_name(name) else {
+    guard valid_key(name) else {
       raise InputError(
-        location, "expected a portable environment variable name before '='",
+        location, "expected an environment variable name before '='",
       )
     }
     guard !bindings.contains(name) else {

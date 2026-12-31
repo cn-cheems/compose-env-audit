@@ -51,7 +51,7 @@ test "trace validates queries and distinguishes absent from empty bindings" {
     #|{"services":{"api":{"environment":{"TOKEN":"${TOKEN:?do-not-print}","EMPTY":""}},"worker":{}}}
   let policy =
     #|{"targets":{"prod":{"host":{},"files":{},"services":["api"]}},"required":{}}
-  for query in [("worker", "TOKEN"), ("api", "INVALID-NAME")] {
+  for query in [("worker", "TOKEN"), ("api", "INVALID NAME")] {
     let (service, key) = query
     try
       @audit.explain_binding(compose, policy, target="prod", service~, key~)

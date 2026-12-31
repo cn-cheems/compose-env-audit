@@ -102,9 +102,20 @@ priv struct Assignment {
 }
 
 ///|
+/// A service removed by a later layer keeps its declarations. Compose still
+/// checks their required references while loading the earlier files.
 priv struct Service {
   files : Array[EnvFile]
   assignments : Array[Assignment]
+  mut removed : Bool
+}
+
+///|
+fn deployed(services : Map[String, Service], name : String) -> Service? {
+  match services.get(name) {
+    Some(service) if !service.removed => Some(service)
+    _ => None
+  }
 }
 
 ///|
@@ -132,6 +143,7 @@ fn parse_input(text : String, label : String) -> Json raise InputError {
   guard text.length() <= JsonLimit else {
     raise InputError(label, "document exceeds 1048576 code units")
   }
+  let text = text.strip_prefix("\u{feff}").unwrap_or(text[:])
   // Newer core versions switch parsers at their recursion threshold. Bound
   // the actual container depth before parsing, including ignored metadata.
   let mut depth = 0
@@ -213,7 +225,7 @@ fn parse_assignments(
     value : Json,
     pointer : String,
   ) -> Unit raise InputError {
-    guard valid_name(key) else {
+    guard valid_key(key) else {
       raise InputError(pointer, "invalid variable name")
     }
     guard !seen.contains(key) else {
@@ -332,7 +344,11 @@ fn parse_services(
       Some(value) =>
         parse_assignments(value, "/services/" + name + "/environment")
     }
-    services[name] = { files, assignments, }
+    let effective = { files: [], assignments, removed: false, }
+    for file in files {
+      effective.add_file(file)
+    }
+    services[name] = effective
   }
   services
 }
@@ -346,7 +362,7 @@ fn parse_inventory(
   let row = object(value, path)
   let inventory = Map([])
   for key in keys(row) {
-    guard valid_name(key) else {
+    guard valid_key(key) else {
       raise InputError(path, "invalid inventory variable name")
     }
     inventory[key] = match row[key] {
@@ -383,7 +399,7 @@ fn parse_requirements(
     }
     let unique : Map[String, Bool] = Map([])
     for item in list {
-      guard item is String(key) && valid_name(key) && !unique.contains(key) else {
+      guard item is String(key) && valid_key(key) && !unique.contains(key) else {
         raise InputError(service_path, "expected unique variable names")
       }
       unique[key] = true
@@ -562,7 +578,17 @@ fn check_snapshot(
     }
     for service in selected {
       let root = "/services/" + service
-      guard services.get(service) is Some(spec) else {
+      guard deployed(services, service) is Some(spec) else {
+        if services.get(service) is Some(earlier) {
+          let _ = resolve_bindings(
+            earlier,
+            inventory,
+            target,
+            service,
+            findings,
+            required_only=true,
+          )
+        }
         findings.push({
           target,
           service,
@@ -595,7 +621,7 @@ fn check_snapshot(
       }
     }
     for service in keys(required) {
-      if inventory.services is None && !services.contains(service) {
+      if inventory.services is None && deployed(services, service) is None {
         for key in required[service] {
           findings.push({
             target,
