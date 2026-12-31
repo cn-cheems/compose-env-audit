@@ -1,4 +1,4 @@
-# ComposeEnvAudit 0.1
+# ComposeEnvAudit design
 
 ComposeEnvAudit translates service environment declarations into requirements
 and evaluates them against explicit deployment inventories. The result identifies
@@ -39,7 +39,11 @@ keep earlier interpolations visible through overrides and resets. Removed
 bindings do not participate in container value precedence. Required references
 can still fail during expansion of unused operands and unselected services.
 Those checks run independently of the selected container's value. Environment reset
-can therefore reveal an env-file binding. A target selects services using
+can therefore reveal an env-file binding. Each layer first resolves a service
+with its parents and then merges the result into the earlier layers, because a
+directive in the service applies to both while a directive in a parent applies
+only to what that parent inherits. Input that Compose resolves unpredictably is
+rejected. A target selects services using
 profiles, explicit roots and reachable `depends_on` edges. Audit, assembly
 and binding explanations use the same selection. Image defaults, command strings,
 build arguments and unrelated Compose fields are outside the audit. Required

@@ -59,7 +59,7 @@ in a MoonBit module, run the following commands from the module root.
 
 ```console
 moon update
-moon add cn-cheems/compose-env-audit@0.2.0
+moon add cn-cheems/compose-env-audit@0.2.1
 ```
 
 Add `"cn-cheems/compose-env-audit" @audit` to the consuming package's
@@ -314,7 +314,9 @@ The JSON commands expect a single effective service document for each revision.
 Image defaults, build arguments, commands and other service fields are outside
 audit coverage. Interpolation in audited
 assignments supports `$VAR`, braced references, `$$`, and the default, required
-and alternate operators with or without a colon. [Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/)
+and alternate operators with or without a colon. Referenced names are letters,
+digits and underscores. Container keys may also contain dots, hyphens and other
+visible characters except `=` and `$`, as in `discovery.type`. [Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/)
 
 ### Audit a Compose YAML stack
 
@@ -334,11 +336,26 @@ file coordinates where available. The `declarations` list shows the inline
 `environment` declarations for that binding in layer order.
 
 The YAML audit profile accepts one base and up to seven overrides. It merges
-`environment` map and list declarations by key and appends `env_file` entries
-in order. A field-level `!reset` clears earlier declarations and ignores its
-payload. A field-level `!override` replaces the earlier field. Either directive
-also works on individual entries in the `environment` mapping. Resetting an
-inline binding exposes the value from a surviving env file, if present.
+`environment` map and list declarations by key and keeps one `env_file` entry
+per path. A repeated path takes the later options and stays at its first
+position, so repeating a file does not raise its precedence. A blank field, a
+blank service or an empty override file keeps the earlier declarations.
+
+`!reset` removes the earlier value and ignores its payload. `!override`
+replaces the earlier value. Both work on `services`, a service, `environment`,
+`env_file`, `profiles`, `depends_on`, and single entries of the `environment`
+and `depends_on` mappings. Resetting an inline binding exposes the value from
+a surviving env file, if present. Three Compose v2.40.3 behaviors matter here:
+
+- `KEY: !reset null` works while the earlier `environment` is a single
+  mapping. Once two declarations were combined, or the earlier one is a list,
+  Compose keeps the key and so does the audit. Use a field-level `!override`.
+- A directive nested inside an `!override` value has no effect. The audit
+  rejects it with its location.
+- A service that extends another one in the same file, carries directives and
+  is itself extended resolves differently from run to run. The audit rejects
+  this chain. Move the directives into the final service.
+
 Required references in inline environment values are checked per file before
 service selection, including expressions later removed or overwritten.
 Compose can reject a missing `${INNER:?message}` in
@@ -350,7 +367,11 @@ The loader resolves document-local anchors, aliases and plain `<<` mapping
 merges. Explicit keys win, then earlier mappings in a merge list. Reused
 mapping entries retain definition coordinates. Recursive aliases, relocating
 tagged directives by alias, duplicate keys, multiple documents and Compose
-`include` are rejected. Expansion limits are 48 levels, 131072 nodes and
+`include` are rejected. So are interpolated `env_file` paths such as
+`${ENV_FILE:-.env}` and interpolated service names in `depends_on`, because the
+policy holds availability states and no values. Render these fields first.
+Compose refuses unquoted dates in `environment`, and the audit does too.
+Expansion limits are 48 levels, 131072 nodes and
 4194304 code units.
 
 Use `extends: base` within a document or
@@ -443,7 +464,7 @@ For example, if the job supplies `DB_PASSWORD` and leaves `POSTGRES_HOST`
 empty, the command emits
 `{"DB_PASSWORD":"nonempty","POSTGRES_HOST":"empty"}`. An unset name is omitted.
 Copy the object into the target's `host` field before running `check` or
-comparing revisions. The input accepts up to 4,096 unique portable names, each
+comparing revisions. The input accepts up to 4,096 unique names, each
 at most 256 code units. The CLI uses the current process environment and its
 platform's name lookup rules. MoonBit callers can use `inventory_from_host`
 with their own lookup function.
@@ -508,8 +529,8 @@ availability states. Paste it at the corresponding path in a target's
 `files` map. In the second command, a nonempty host assignment overrides the
 empty file password and the audit passes.
 
-The converter accepts UTF-8 explicit `NAME=VALUE` assignments with portable
-names, optional initial BOM, blank lines, full-line comments, and LF or CRLF.
+The converter accepts UTF-8 explicit `NAME=VALUE` assignments with an
+optional initial BOM, blank lines, full-line comments, and LF or CRLF.
 Spaces and tabs before a declaration are ignored. Everything after the first
 `=` is literal, so quotes, spaces and dollar signs count as content. Bare
 names, duplicate assignments, shell syntax before the delimiter, and embedded
@@ -526,11 +547,14 @@ moon run cmd/main -- inventory-env examples/env-file/override.env --scope exampl
 ```
 
 The adapter follows default-format service `env_file` quoting, comments and
-interpolation. It supports multiline quoted values, portable variable names,
-and LF or CRLF. Output contains only the names touched by this file and their
+interpolation. It supports multiline quoted values, names with dots, hyphens
+and square brackets, and LF or CRLF. Output contains only the names touched by this file and their
 `empty`, `nonempty` or `unset` state. Unmentioned names remain absent from the
 fragment. An unresolved bare name records `unset` unless an earlier assignment
 already supplies it. A missing required interpolation returns a line-numbered error.
+A bare name on the last line needs a line break after it. Compose v2.40.3 drops
+the name otherwise, so the adapter rejects the file. Text after a closing quote
+is accepted only as a comment.
 
 Supply `--scope` with the effective redacted interpolation context. Combine
 project environment and explicit service environment by taking the project
@@ -656,8 +680,9 @@ failing and corrected CLI cases on Wasm and native. It uses the pinned compiler
 `1.0.0-rc3+59b6157b9`, Node.js for JavaScript, and a local C toolchain for native.
 Linux CI also compares the YAML example against Docker Compose v2.40.3 using
 `moon run --deny-warn scripts/verify-compose.mbtx`. The comparison covers the
-merge directives and default, enabled, explicitly selected, and wildcard
-profile scopes, plus boolean environment values and required operands.
+merge directives, repeated env files, inherited services and default, enabled,
+explicitly selected, and wildcard profile scopes, plus boolean environment
+values and required operands.
 A separate CI job runs the published library example outside the checkout.
 The project design and roadmap are in [DESIGN.md](DESIGN.md).
 
